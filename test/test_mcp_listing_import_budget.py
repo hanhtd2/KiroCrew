@@ -179,6 +179,9 @@ FORBIDDEN_BEFORE_THE_LIST = (
 #: word helpers into the owner ``security.argv_floor_ssh_words`` and its option grammar
 #: into the owner ``security.argv_floor_ssh_options``, which the facade imports with the
 #: rest of its owners; the module count rose by those two files and nothing new loads.
+#: Raised by 1 for each server: ``security.shell_normalizer_glue``, the sibling module that
+#: pads a control operator glued before an assignment, loads with the shell reader on every
+#: server, ``mcp-core`` included; that one file is the whole rise.
 PACKAGE_MODULE_CEILING = {
     "mcp-core": 516,
     "mcp-cron": 380,
