@@ -17,7 +17,8 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
 
-const { patchConfigMock, kirocrewConfigMock } = vi.hoisted(() => ({
+const { patchConfigMock, kirocrewConfigMock, modelListBackends } = vi.hoisted(() => ({
+  modelListBackends: [] as (string | undefined)[],
   patchConfigMock: vi.fn(() => Promise.resolve({})),
   kirocrewConfigMock: vi.fn(() => Promise.resolve({
     agent: { model: 'claude-opus-4.8' },
@@ -38,11 +39,14 @@ vi.mock('../api/client', () => ({
 }))
 
 vi.mock('../hooks/useAvailableModels', () => ({
-  useAvailableModels: () => [
-    { name: 'auto', description: 'Default' },
-    { name: 'claude-opus-4.8', description: 'Opus' },
-    { name: 'claude-haiku-4.5', description: 'Haiku' },
-  ],
+  useAvailableModels: (opts: { backend?: string } = {}) => {
+    modelListBackends.push(opts.backend)
+    return [
+      { name: 'auto', description: 'Default' },
+      { name: 'claude-opus-4.8', description: 'Opus' },
+      { name: 'claude-haiku-4.5', description: 'Haiku' },
+    ]
+  },
 }))
 
 import { SettingsTab } from '../pages/knowledge/SettingsTab'
@@ -83,6 +87,9 @@ function rejectOnce(mock: ReturnType<typeof vi.fn>) {
 beforeEach(() => {
   patchConfigMock.mockClear()
   kirocrewConfigMock.mockClear()
+  // Each test starts from the default fixture, whatever an earlier one seeded.
+  seedCfg({})
+  modelListBackends.length = 0
   // The effort row's shared SchemaRestartBadge fetches GET /api/config/schema;
   // without a schema response the badge would honestly render an error notice
   // instead of the pill. Serve the two boot-only knowledge fields as the
@@ -95,6 +102,8 @@ beforeEach(() => {
         entries: [
           { path: 'knowledge.extraction_effort', type: 'string', requiresRestart: true },
           { path: 'knowledge.extraction_pool_size', type: 'integer', requiresRestart: true },
+          // The live values the gateway offers: Default, then what the pool can run now.
+          { path: 'knowledge.extraction_backend', type: 'string', enumValues: ['', 'claude', 'kiro'] },
         ],
       }),
     })) as unknown as typeof fetch,
@@ -117,11 +126,12 @@ async function openSelect(label: string): Promise<HTMLElement> {
 }
 
 describe('KnowledgeSettingsTab', () => {
-  it('renders all 4 settings fields and no removed rows', async () => {
+  it('renders all 5 settings fields and no removed rows', async () => {
     wrap()
     expect(await screen.findByText('Ingestion Settings')).toBeInTheDocument()
     // Check labels exist
     expect(screen.getByText('Embedding rate limit')).toBeInTheDocument()
+    expect(screen.getByText('Extraction harness')).toBeInTheDocument()
     expect(screen.getByText('Extraction model')).toBeInTheDocument()
     expect(screen.getByText('Extraction effort')).toBeInTheDocument()
     expect(screen.getByText('Extraction pool size')).toBeInTheDocument()
@@ -211,6 +221,57 @@ describe('KnowledgeSettingsTab', () => {
     fireEvent.change(rateInput, { target: { value: '300' } })
     fireEvent.blur(rateInput)
     expect(await screen.findByText(/Failed to save knowledge setting/)).toBeInTheDocument()
+  })
+
+  describe('extraction harness', () => {
+    it('reads the harness list fresh on mount, not the page-load schema copy', async () => {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      qc.setQueryData(['config-schema'], new Map([
+        ['knowledge.extraction_backend', { path: 'knowledge.extraction_backend', type: 'string', enum: [''] }],
+      ]))
+      render(<QueryClientProvider client={qc}><SettingsTab /></QueryClientProvider>)
+      const box = await openSelect('Extraction harness')
+      await waitFor(() => expect(within(box).getAllByRole('option')).toHaveLength(3))
+    })
+
+    it('offers Default first, then only the harnesses the schema lists', async () => {
+      wrap()
+      const box = await openSelect('Extraction harness')
+      await waitFor(() => expect(within(box).getAllByRole('option')).toHaveLength(3))
+      expect(within(box).getAllByRole('option').map(o => o.textContent)).toEqual([
+        'Default',
+        'Claude Code',
+        'Kiro CLI',
+      ])
+    })
+
+    it('PATCHes knowledge.extraction_backend, Default as the empty string', async () => {
+      seedCfg({ extraction_backend: 'claude' })
+      wrap()
+      fireEvent.click(within(await openSelect('Extraction harness')).getByRole('option', { name: 'Default' }))
+      await waitFor(() =>
+        expect(patchConfigMock).toHaveBeenCalledWith('knowledge.extraction_backend', ''),
+      )
+    })
+
+    it('lists the picked harness models, and auto is that harness default', async () => {
+      seedCfg({ extraction_backend: 'claude' })
+      wrap()
+      const opts = within(await openSelect('Extraction model')).getAllByRole('option')
+      expect(opts[0].textContent).toBe('auto (harness default)')
+      expect(modelListBackends).toContain('claude')
+      expect(screen.getByText(/runs that harness's own default model/)).toBeInTheDocument()
+    })
+
+    it('keeps effort enabled on auto with a pick, whatever the chat model', async () => {
+      // agent.model alone would disable it; with a pick the harness default decides.
+      seedCfg({ extraction_backend: 'claude' }, 'claude-haiku-4.5')
+      wrap()
+      const trigger = await screen.findByRole('combobox', { name: 'Extraction effort' })
+      // The trigger is disabled until the config loads, so this waits for the loaded state.
+      await waitFor(() => expect(trigger).not.toHaveAttribute('data-disabled'))
+      expect(screen.getByText(/picked at run time/)).toBeInTheDocument()
+    })
   })
 
   describe('extraction model', () => {
@@ -305,9 +366,6 @@ describe('KnowledgeSettingsTab', () => {
       expect(screen.getByText(/picked at run time/)).toBeInTheDocument()
     })
 
-    // Last in this describe: it re-points the config mock for the rest of the
-    // run (beforeEach clears calls, not implementations), so anything after
-    // it would inherit the effort-incapable agent model.
     it('disables the effort select with the reasoning-model hint on an effort-incapable model', async () => {
       seedCfg({}, 'claude-haiku-4.5')
       wrap()

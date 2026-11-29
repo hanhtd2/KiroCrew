@@ -3,7 +3,9 @@
  * usable by resolveSettingRef's `schemaIndex` parameter.
  *
  * The schema is essentially static (changes only on version upgrade), so
- * staleTime is Infinity — fetched once per page load.
+ * staleTime is Infinity — fetched once per page load. The one live part,
+ * `knowledge.extraction_backend`'s values, is re-read by the Knowledge Settings
+ * tab's own observer on this key when it mounts.
  */
 import { useQuery } from '@tanstack/react-query'
 import type { AllSettingsRecord, SchemaEntry } from './resolveSettingRef'
