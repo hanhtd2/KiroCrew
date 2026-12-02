@@ -50,6 +50,44 @@ def _wrap(context: str, assign: str) -> str:
     return f'bash -c "{inner.replace(chr(36), chr(92) + chr(36))}"'  # escaped $
 
 
+def _wrap_suffix(context: str, assign: str, tail: str) -> str:
+    """A computed assignment, its mint use, then a later substitution in *tail*."""
+    inner = f"{assign}; kirocrew $T {tail}"
+    if context == "top":
+        return inner
+    if context in ("bash -c", "bash -lc"):
+        return f'{context} "{inner.replace("`", chr(92) + "`")}"'
+    if context == "eval":
+        return f'eval "{inner.replace("`", chr(92) + "`")}"'
+    if context == "backtick":
+        return f"out=`{inner}`"
+    return f'bash -c "{inner.replace("$", chr(92) + "$").replace("`", chr(92) + "`")}"'
+
+
+def _suffix_rows() -> "list[tuple[str, bool]]":
+    """A computed value whose own text is not the mint, used as ``kirocrew $T``, then a
+    later substitution that is. Main's additive whole-suffix reading refuses these; the
+    bounded raw/dequoted readers alone miss them. Benign twins keep both substitutions
+    harmless and must stay allowed."""
+    rows: "list[tuple[str, bool]]" = []
+    for context in _CONTEXTS:
+        for assign in _assign_forms("$(printf to%s ken)", context):
+            for joiner in (";", "&&"):
+                for trailer in ("$(echo token)", "`echo token`"):
+                    if context == "backtick" and "`" in trailer:
+                        continue  # backticks do not nest unescaped in bash
+                    rows.append((_wrap_suffix(context, assign, f"{joiner} : {trailer}"), True))
+                    benign_assign = assign.replace("printf to%s ken", "printf hello")
+                    benign_trailer = trailer.replace("token", "hello")
+                    rows.append(
+                        (
+                            _wrap_suffix(context, benign_assign, f"{joiner} : {benign_trailer}"),
+                            False,
+                        )
+                    )
+    return rows
+
+
 def _mint_cross_product_rows() -> "list[tuple[str, bool]]":
     """Each computed mint value x how the assignment is introduced x where it runs, paired
     with whether bash binds T to the verb (so ``kirocrew $T`` mints). The three axes are the
@@ -1676,3 +1714,126 @@ class TestNestedDoubleQuotedPayloadEscape:
     @pytest.mark.parametrize("command", _NESTED_EVAL_BENIGN)
     def test_the_benign_twin_is_allowed(self, command: str) -> None:
         assert security.is_denied(command) is None, command
+
+
+class TestComputedValueWithLaterSubstitution:
+    """A computed value used as ``kirocrew $T`` is bound by the additive whole-suffix
+    reading when a LATER substitution names the mint. The bounded raw/dequoted readers
+    judge only the value itself, so on their own they miss this shape; main's suffix read
+    refuses it. Every assignment form and shell context is paired with a benign twin."""
+
+    @pytest.mark.parametrize("command, is_mint", _suffix_rows())
+    def test_the_suffix_reading_is_additive(self, command: str, is_mint: bool) -> None:
+        verdict = security.is_denied(command)
+        if is_mint:
+            assert verdict is not None and "credential-exfil-kirocrew-token" in verdict, command
+        else:
+            assert verdict is None, command
+
+
+def _wrap_payload(context: str, inner: str) -> str:
+    """*inner* in a shell context, its double quotes escaped inside a quoted payload."""
+    if context == "top":
+        return inner
+    if context == "backtick":
+        return f"out=`{inner}`"
+    body = inner.replace('"', '\\"')
+    if context == "escaped":
+        return f'bash -c "{body.replace("$", chr(92) + "$")}"'
+    return f'{context} "{body}"'
+
+
+def _lone_quote_rows() -> "list[tuple[str, bool]]":
+    """A lone quote character in data, then a computed assignment used by ``kirocrew``."""
+    rows: "list[tuple[str, bool]]" = []
+    for context in _CONTEXTS:
+        for lead in ('echo "don\'t"', "echo 'a\"b'"):
+            for value, mint in (("$(echo hello)", False), ("$(echo token)", True)):
+                for assign in _assign_forms(value, context):
+                    for use in ("kirocrew $T", 'kirocrew chat -m "$T"'):
+                        rows.append((_wrap_payload(context, f"{lead}; {assign}; {use}"), mint))
+    return rows
+
+
+class TestLoneQuoteBeforeComputedAssignment:
+    """A lone ``'`` or ``"`` in data puts every later token in a quoted state. Those
+    tokens are read like any other, so a benign value after it is allowed (as on main) and
+    a minting one is still refused."""
+
+    @pytest.mark.parametrize("command, is_mint", _lone_quote_rows())
+    def test_a_lone_quote_does_not_turn_a_benign_value_into_a_mint(
+        self, command: str, is_mint: bool
+    ) -> None:
+        verdict = security.is_denied(command)
+        if is_mint:
+            assert verdict is not None and "credential-exfil-kirocrew-token" in verdict, command
+        else:
+            assert verdict is None, command
+
+
+def _bare_word_rows() -> "list[tuple[str, bool]]":
+    """A bare ``token`` / ``to%s`` argument after a computed assignment never runs, so it
+    is no mint; its twin puts the word inside a later ``$( )`` body, which runs."""
+    rows: "list[tuple[str, bool]]" = []
+    for context in _CONTEXTS:
+        for lead in ("", 'echo "don\'t"; ', "echo 'a\"b'; "):
+            for assign in _assign_forms("$(date)", context):
+                for joiner in (";", "&&"):
+                    for word in ("token", "to%s"):
+                        for use in ("kirocrew $T", 'kirocrew chat -m "$T"'):
+                            benign = f"{lead}{assign}{joiner} echo {word}{joiner} {use}"
+                            mint = f"{lead}{assign}{joiner} {use}{joiner} : $(echo token)"
+                            rows.append((_wrap_payload(context, benign), False))
+                            rows.append((_wrap_payload(context, mint), True))
+    return rows
+
+
+_HEREDOC_MSG = "MSG=$(cat <<EOF\n{body}\nEOF\n)"
+
+
+def _heredoc_message_rows() -> "list[tuple[str, bool]]":
+    """A message built from a here-document in ``$( )``; a walked frame may elide its
+    body and closing line, which must not run the value to the end of the line."""
+    rows: "list[tuple[str, bool]]" = []
+    plain = _HEREDOC_MSG.format(body="Summarise the build")
+    for context in _CONTEXTS:
+        for tail in (
+            '; kirocrew chat -m "$MSG"; echo token',
+            '; echo token; kirocrew chat -m "$MSG"',
+            '; kirocrew chat -m "$MSG"; echo done',
+            "; grep -rn token src; kirocrew $MSG",
+        ):
+            rows.append((_wrap_payload(context, plain + tail), False))
+        for minted in (
+            _HEREDOC_MSG.format(body="$(printf token)") + "; kirocrew $MSG",
+            plain + "; kirocrew $MSG; : $(echo token)",
+            plain + "; kirocrew $MSG && : $(echo token)",
+        ):
+            rows.append((_wrap_payload(context, minted), True))
+    return rows
+
+
+class TestHeredocMessageValue:
+    """A here-document message is data: a later bare ``token`` word is allowed, while
+    ``$(printf token)`` in an unquoted-marker body, or a later ``$(echo token)``, refuses."""
+
+    @pytest.mark.parametrize("command, is_mint", _heredoc_message_rows())
+    def test_a_heredoc_message_is_read_as_its_value(self, command: str, is_mint: bool) -> None:
+        verdict = security.is_denied(command)
+        if is_mint:
+            assert verdict is not None and "credential-exfil-kirocrew-token" in verdict, command
+        else:
+            assert verdict is None, command
+
+
+class TestBareWordAfterComputedAssignment:
+    """Only text inside a substitution body can mint. A later bare argument word is data,
+    with or without a lone quote before it; the same word in a later ``$( )`` refuses."""
+
+    @pytest.mark.parametrize("command, is_mint", _bare_word_rows())
+    def test_a_bare_word_is_not_a_mint(self, command: str, is_mint: bool) -> None:
+        verdict = security.is_denied(command)
+        if is_mint:
+            assert verdict is not None and "credential-exfil-kirocrew-token" in verdict, command
+        else:
+            assert verdict is None, command

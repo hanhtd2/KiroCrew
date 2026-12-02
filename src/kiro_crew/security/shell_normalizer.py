@@ -1288,6 +1288,8 @@ def _value_mints_verb(text: str, *, parse_check: bool = True) -> bool:
     levels, or any error while reading it, REFUSES: an error here would otherwise reach
     ``_self_tokens``'s catch, which drops the frame and lets the command through.
     """
+    from . import _submodule
+
     try:
         stack = [(text, 0)]
         while stack:
@@ -1297,7 +1299,9 @@ def _value_mints_verb(text: str, *, parse_check: bool = True) -> bool:
             if parse_check:
                 try:
                     shlex.split(
-                        _decode_shell_quoted_literals(_glue._quoted_heredoc_bodies_removed(value)),
+                        _submodule("shell_normalizer_escapes")._decode_shell_quoted_literals(
+                            _glue._quoted_heredoc_bodies_removed(value)
+                        ),
                         posix=True,
                     )
                 except ValueError:
@@ -1341,7 +1345,7 @@ def _resolve_local_assignments(tokens: "list[str]", command: str = "") -> "list[
     # passes none) leaves it empty, so the mint binding is simply not added.
     minting: "set[str] | None" = None
     raw_clear: "set[str]" = set()  # names whose raw value parsed and did not mint
-    raw_unclear: "set[str]" = set()  # names whose raw value needs the suffix read
+    suffix_mints: "list[bool] | None" = None  # whole-suffix verdict per token index
     # ``X=<name>;$X <verb>`` glues the assignment and the next command into ONE token,
     # because ``shlex`` splits on whitespace only.  Split on top-level control operators
     # first so the assignment is seen as an assignment and the use as a use.
@@ -1429,11 +1433,13 @@ def _resolve_local_assignments(tokens: "list[str]", command: str = "") -> "list[
                 # ``\\$(`` in a ``-c`` / ``eval`` / backtick payload frame. Either reader
                 # convicting binds the name; both read the value with ``_value_mints_verb``.
                 if minting is None:
-                    minting, raw_clear, raw_unclear = _glue._raw_value_reads(command)
+                    minting, raw_clear, _ = _glue._raw_value_reads(command)
+                if suffix_mints is None:
+                    suffix_mints = _glue._suffix_mint_verbs(tokens)
                 if (
                     assign.group(1) in minting
                     or _glue._token_value_mints_verb(tokens, idx, raw_clear)
-                    or (assign.group(1) in raw_unclear and _glue._suffix_mint_verb(tokens, idx))
+                    or suffix_mints[idx]
                 ):
                     values[assign.group(1)] = "token"
             out.append(token)

@@ -18,7 +18,7 @@ it, so that import path holds. New lexical reading belongs here.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, overload
 
 from .call_views import once_per_call
 
@@ -329,7 +329,21 @@ def _substitution_bodies(text: str, *, raw_source: bool = False) -> "list[str]":
     return [body for body, _proven in _substitution_body_spans(text, raw_source=raw_source)]
 
 
-def _substitution_body_spans(text: str, *, raw_source: bool = False) -> "list[tuple[str, bool]]":
+@overload
+def _substitution_body_spans(
+    text: str, *, raw_source: bool = False, with_offsets: Literal[False] = False
+) -> "list[tuple[str, bool]]": ...
+
+
+@overload
+def _substitution_body_spans(
+    text: str, *, raw_source: bool = False, with_offsets: Literal[True]
+) -> "list[tuple[str, bool, int, int]]": ...
+
+
+def _substitution_body_spans(
+    text: str, *, raw_source: bool = False, with_offsets: bool = False
+) -> Any:
     """Return ``(body, proven)`` for each substitution, not the unrelated commands after
     their closers. *proven* is False when the substitution never closed and the body is the
     whole remainder -- a caller that recurses into bodies must NOT recurse into an unproven
@@ -388,7 +402,7 @@ def _substitution_body_spans(text: str, *, raw_source: bool = False) -> "list[tu
         if message_shaped
         else None
     )
-    bodies: list[tuple[str, bool]] = []
+    bodies: list[tuple[str, bool] | tuple[str, bool, int, int]] = []
     quote_at: "dict[int, tuple[int, bool]] | None" = None
     i = 0
     while i < len(text):
@@ -398,7 +412,11 @@ def _substitution_body_spans(text: str, *, raw_source: bool = False) -> "list[tu
         if text.startswith(("<(", ">(", "$("), i):
             quote_at = quote_at or _quote_states(text)
             end, proven = _matching_close_paren(text, i + 2, quote_at[i + 2])
-            bodies.append((text[i + 2 : end - 1] if proven else text[i + 2 :], proven))
+            bodies.append(
+                (text[i + 2 : end - 1] if proven else text[i + 2 :], proven, i, end)
+                if with_offsets
+                else (text[i + 2 : end - 1] if proven else text[i + 2 :], proven)
+            )
             i = end
             continue
         if text[i] == "`" and (live_openers is None or i in live_openers):
@@ -408,7 +426,7 @@ def _substitution_body_spans(text: str, *, raw_source: bool = False) -> "list[tu
                 # Inside backticks bash drops the backslash before ``\``, ``` and
                 # ``$`` before it runs the body, so ``\\`` + newline is a continuation.
                 body = _BACKTICK_BODY_ESCAPE_RE.sub(r"\1", body)
-            bodies.append((body, proven))
+            bodies.append((body, proven, i, end) if with_offsets else (body, proven))
             i = end
         else:
             i += 1

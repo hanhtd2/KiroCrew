@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextvars
 import re
 import shlex
+from dataclasses import dataclass, field
 
 from .call_views import once_per_call
 from .shell_normalizer_programs import _DATA_CONSUMER_PROGRAMS
@@ -28,22 +29,237 @@ from .shell_normalizer_walk import (
     _matching_close_backtick,
     _matching_close_paren,
     _opens_comment,
+    _quote_states,
+    _substitution_body_spans,
 )
 
 
-def _suffix_mint_verb(tokens: "list[str]", idx: int) -> bool:
-    """Main's original whole-suffix mint read, for a value the raw walk could not prove.
+def _resolver():
+    """The package's lazy submodule seam, imported after the package is initialized."""
+    from . import _submodule
 
-    An escaped value can hide the verb outside the bounded span, so the suffix is read
-    the way main reads it: every ``$(...)`` / backtick body in the rest of the command.
+    return _submodule
+
+
+@dataclass
+class _SuffixSpan:
+    """One substitution span: where it sits, whether its own body mints, and its
+    direct child spans (built only when a token starts inside it)."""
+
+    start: int
+    end: int
+    mint: bool
+    body: str
+    body_start: int
+    fallback: bool = False
+    children: "list[_SuffixSpan]" = field(default_factory=list)
+    built: bool = False
+
+
+_WORD_SPLIT_RE = re.compile(r"[\s$()`'\"{};|&<>]+")
+
+
+_WORD_RE = re.compile(r"[^\s$()`'\"{};|&<>]+")
+
+
+def _substitution_text_depths(text: str) -> "list[int]":
+    """Quote-blind ``$( )`` / backtick nesting depth at each offset of *text*, one pass."""
+    depths = [0] * (len(text) + 1)
+    parens: "list[bool]" = []
+    subs = backtick = 0
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if text.startswith("$(", i):
+            parens.append(True)
+            subs += 1
+            depths[i] = depths[i + 1] = subs + backtick
+            i += 2
+            continue
+        if ch == "(" and (subs or backtick):
+            parens.append(False)
+        elif ch == ")" and parens:
+            subs -= parens.pop()
+        elif ch == "`":
+            backtick ^= 1
+        depths[i] = subs + backtick
+        i += 1
+    depths[n] = subs + backtick
+    return depths
+
+
+def _substitution_text_only(text: str) -> str:
+    """*text* with every character outside a ``$( )`` / backtick body blanked to a space.
+
+    Quote-blind on purpose: it serves tokens whose quote state the rejoined argv cannot
+    prove, so a lone quote in data must not hide a body. One pass, so the sweep stays linear.
     """
-    from .shell_normalizer import _is_mint_verb  # local: that module imports this one
-    from .shell_normalizer_walk import _substitution_bodies
+    out = []
+    parens: "list[bool]" = []  # True for a ``$(`` opener, False for a plain ``(`` inside one
+    backtick = subs = 0  # subs: the True entries on *parens*, kept as a running count
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "$" and text.startswith("$(", i):
+            parens.append(True)
+            subs += 1
+            out.append("  ")
+            i += 2
+            continue
+        if ch == "(" and (parens or backtick):
+            parens.append(False)
+        elif ch == ")" and parens:
+            if parens.pop():
+                subs -= 1
+                out.append(" ")
+                i += 1
+                continue
+        elif ch == "`":
+            backtick ^= 1
+            out.append(" ")
+            i += 1
+            continue
+        out.append(ch if (subs or backtick) else " ")
+        i += 1
+    return "".join(out)
 
-    joined = " ".join(tokens[idx:])
-    return any(
-        any(_is_mint_verb(word) for word in body.split()) for body in _substitution_bodies(joined)
-    )
+
+def _suffix_mint_verbs(tokens: "list[str]") -> "list[bool]":
+    """The whole-suffix mint verdict for every token index, computed once per command.
+
+    A suffix parse sees the direct children of the innermost substitution containing
+    its first token, then the siblings after each ancestor. The span tree is built once
+    (and only where a token starts inside a span), then one right-to-left sweep answers
+    every token index, so an assignment chain stays linear.
+    """
+    if not tokens:
+        return []
+    offsets: "list[int]" = []
+    at = 0
+    for idx, token in enumerate(tokens):
+        if idx:
+            at += 1
+        offsets.append(at)
+        at += len(token)
+    joined = " ".join(tokens)
+    is_mint_verb = _resolver()("shell_normalizer")._is_mint_verb
+
+    def body_mints(body: str) -> bool:
+        return any(is_mint_verb(word) for word in body.split())
+
+    def children_of(text: str, base: int) -> "list[_SuffixSpan]":
+        children: "list[_SuffixSpan]" = []
+        for body, proven, start, end in _substitution_body_spans(text, with_offsets=True):
+            opener = 1 if text.startswith("`", start) else 2
+            children.append(
+                _SuffixSpan(
+                    start=base + start,
+                    end=base + end,
+                    mint=body_mints(body),
+                    body=body,
+                    body_start=base + start + opener,
+                    # An unproven end (body runs to the end of the text) is swept, not
+                    # recursed into: each level would re-read the whole remainder.
+                    fallback=opener == 1 or "`" in body or not proven,
+                )
+            )
+        return children
+
+    out = [False] * len(tokens)
+    quote_states = _quote_states(joined)
+    fallback = [idx for idx, offset in enumerate(offsets) if quote_states.get(offset) != (0, False)]
+    fallback_set = set(fallback)
+    if fallback:
+        token_indices = [idx for idx in range(len(tokens)) if idx not in fallback_set]
+    else:
+        token_indices = list(range(len(tokens)))
+
+    def own_mints(idx: int, inside: str, base: int) -> bool:
+        # Only text inside a substitution body runs; a bare argument word never mints.
+        # *inside* is that reading of the enclosing span's own body, starting at *base*.
+        start = offsets[idx] - base
+        text = inside[start : start + len(tokens[idx])]
+        return any(is_mint_verb(w) for w in _WORD_SPLIT_RE.split(text) if w)
+
+    def sweep(token_indices: "list[int]", inherited: bool, span: "_SuffixSpan") -> None:
+        # A span the tree cannot place is answered right to left: each token's verdict is
+        # its own words' mint reading OR the next token's, seeded by what follows the span.
+        inside = _substitution_text_only(span.body) or " "
+        run = inherited
+        for idx in reversed(token_indices):
+            run = run or own_mints(idx, inside, span.body_start)
+            out[idx] = run
+
+    def solve(
+        children: "list[_SuffixSpan]",
+        token_indices: "list[int]",
+        inherited: bool,
+        depth: int,
+        fallback: bool,
+        span: "_SuffixSpan | None" = None,
+    ) -> None:
+        if fallback:
+            if span is None:
+                # Only a child span carries fallback, so this never runs; refuse if it does.
+                for idx in token_indices:
+                    out[idx] = True
+                return
+            sweep(token_indices, inherited, span)
+            return
+        child_suffix = [False] * len(children)
+        suffix = inherited
+        for i in range(len(children) - 1, -1, -1):
+            child_suffix[i] = suffix
+            suffix = suffix or children[i].mint
+        direct: "list[int]" = []
+        inside: "list[list[int]]" = [[] for _ in children]
+        child_at = 0
+        for idx in token_indices:
+            offset = offsets[idx]
+            while child_at < len(children) and children[child_at].end <= offset:
+                child_at += 1
+            if child_at < len(children):
+                child = children[child_at]
+                if child.start < offset < child.end:
+                    inside[child_at].append(idx)
+                    continue
+            direct.append(idx)
+        seen = inherited
+        child_at = len(children) - 1
+        for idx in reversed(direct):
+            offset = offsets[idx]
+            while child_at >= 0 and children[child_at].start >= offset:
+                seen = seen or children[child_at].mint
+                child_at -= 1
+            out[idx] = seen
+        for i, child in enumerate(children):
+            if not inside[i]:
+                continue
+            if depth >= 64:
+                sweep(inside[i], child_suffix[i], child)
+                continue
+            if not child.built:
+                child.children = children_of(child.body, child.body_start)
+                child.built = True
+            solve(child.children, inside[i], child_suffix[i], depth + 1, child.fallback, child)
+
+    solve(children_of(joined, 0), token_indices, False, 0, False)
+    if fallback:
+        # A token starting inside quotes has no place in the span table. It is answered
+        # right to left: the next token's verdict, OR a mint word at or after it that sits
+        # deeper in a substitution than the token itself (a bare word at its own level never
+        # runs). One pass keeps the deepest such word seen so far.
+        depths = _substitution_text_depths(joined)
+        deepest = -1
+        for idx in range(len(tokens) - 1, -1, -1):
+            start = offsets[idx]
+            for word in _WORD_RE.finditer(tokens[idx]):
+                if is_mint_verb(word.group()):
+                    deepest = max(deepest, depths[start + word.start()])
+            if idx in fallback_set:
+                following = out[idx + 1] if idx + 1 < len(tokens) else False
+                out[idx] = following or deepest > depths[start]
+    return out
 
 
 def _token_value_mints_verb(
@@ -67,8 +283,7 @@ def _token_value_mints_verb(
     bounded reading finds are still scanned, but an ambiguous boundary or an unparseable
     dequoted value defers to the raw reading.
     """
-    from .shell_normalizer import _value_mints_verb  # local: that module imports this one
-
+    value_mints_verb = _resolver()("shell_normalizer")._value_mints_verb
     match = _LOCAL_ASSIGN_RE.match(tokens[idx])
     value = _double_quote_unescape(match.group(2) if match else "")
     lenient = match is not None and match.group(1) in raw_clear
@@ -92,7 +307,7 @@ def _token_value_mints_verb(
         return True  # a body's end is unproven: refuse, never under-read
     if raw:
         return True  # the body found on the token text mints (a quote hid its end)
-    return _value_mints_verb(bounded, parse_check=not lenient)
+    return value_mints_verb(bounded, parse_check=not lenient)
 
 
 def _double_quote_unescape(text: str) -> str:
@@ -229,8 +444,9 @@ def _walk_raw_values(
     unclear: "set[str]",
 ) -> None:
     """One text's walk for :func:`_raw_value_reads`; queues each proven body on *work*."""
-    from .shell_normalizer import _mint_verb_in_text  # local: that module imports this one
-    from .shell_normalizer import _MINT_VALUE_MAX_DEPTH
+    reader = _resolver()("shell_normalizer")
+    mint_verb_in_text = reader._mint_verb_in_text
+    max_depth = reader._MINT_VALUE_MAX_DEPTH
 
     unbounded = False  # a substitution never closed: the last value runs to the end
     n = len(command)
@@ -251,7 +467,11 @@ def _walk_raw_values(
             if "\\$(" in value or "\\`" in value:
                 unclear.add(name)
             proved = not unbounded and (at_separator or _raw_value_parses(value))
-            if re.search(r"\\[$`]", value) or '\\"' in value or "\\\\" in value:
+            if any(value_start <= start < end for start in open_docs):
+                # A here-document with no terminator here runs the value to the end of the
+                # text, so this walk cannot bound it: the dequoted reader decides.
+                unclear.add(name)
+            elif re.search(r"\\[$`]", value) or '\\"' in value or "\\\\" in value:
                 # An escape this walk did not decode is LITERAL here, but a payload frame
                 # may read it as live, and this walk may have ended the value at the
                 # whitespace inside it. The dequoted reader decides; this one neither
@@ -261,7 +481,7 @@ def _walk_raw_values(
                 minted = _mint_verb_in_bounded_text(value) if proved else None
                 if minted is None:  # not proved, or a body in it has no proven end
                     proved = False
-                    minted = _mint_verb_in_text(value)
+                    minted = mint_verb_in_text(value)
                 if minted:
                     names.add(name)
                 elif proved:
@@ -275,6 +495,7 @@ def _walk_raw_values(
     # is skipped as one span and stays inside the assignment value, where the mint scan
     # still reads its words. Spans are raw-text offsets, so they are found per text.
     spans: "list[tuple[int, int]]" = []
+    open_docs: "list[int]" = []  # starts of here-documents with no terminator in this text
     if "<<" in command:
         from .shell_commands import read_commands  # local: the reader imports this module
 
@@ -283,6 +504,8 @@ def _walk_raw_values(
                 if doc.arith_held:
                     continue
                 end = doc.tail if doc.tail >= 0 else doc.end
+                if doc.tail < 0 or not command[doc.end : doc.tail].strip("\t \n"):
+                    open_docs.append(doc.start)  # no closing line in this text
                 if end > doc.start:
                     spans.append((doc.start, end))
         spans.sort()
@@ -304,7 +527,7 @@ def _walk_raw_values(
                 and step.text.startswith("\\")
                 and command.startswith(("$(", "`"), off + 1)
             )
-            if escaped_opener and depth < _MINT_VALUE_MAX_DEPTH:
+            if escaped_opener and depth < max_depth:
                 # A payload frame unescapes ``\$`` into a live opener it may run; the raw
                 # spelling proves nothing about it, so it is never cleared, and the opener's
                 # body is queued for the same read as a live one.
@@ -334,7 +557,7 @@ def _walk_raw_values(
                 if not closer[1]:
                     unbounded = True  # the value runs to the end: scanned whole, never less
                     break
-                if depth < _MINT_VALUE_MAX_DEPTH:
+                if depth < max_depth:
                     work.append((command[body_start : closer[0] - 1], depth + 1))
                 # Resume past the closer in the opener's own quote state, so a quote inside
                 # the substitution body does not leak into the rest of the command.
@@ -361,14 +584,13 @@ def _mint_verb_in_bounded_text(joined: str) -> "bool | None":
     its own; the words outside them are read without ``shlex``'s flat quote check, which is
     blind to quotes nested in ``$( )``. None when any body's end is not proven: the caller
     then reads the value flat, in the refuse direction."""
-    from .shell_normalizer import _value_mints_verb  # local: that module imports this one
-
+    value_mints_verb = _resolver()("shell_normalizer")._value_mints_verb
     bodies = _raw_value_bodies(joined)
     if bodies is None:
         return None
-    if any(_value_mints_verb(body) for body in bodies):
+    if any(value_mints_verb(body) for body in bodies):
         return True
-    return _value_mints_verb(joined, parse_check=False)
+    return value_mints_verb(joined, parse_check=False)
 
 
 def _raw_value_bodies(value: str) -> "list[str] | None":
@@ -400,10 +622,9 @@ def _raw_value_bodies(value: str) -> "list[str] | None":
 
 def _raw_value_parses(value: str) -> bool:
     """True if the RAW value span parses as the shell would read it (balanced quotes)."""
-    from .shell_normalizer import _decode_shell_quoted_literals
-
+    decode = _resolver()("shell_normalizer_escapes")._decode_shell_quoted_literals
     try:
-        shlex.split(_decode_shell_quoted_literals(value), posix=True)
+        shlex.split(decode(value), posix=True)
     except ValueError:
         return False
     return True

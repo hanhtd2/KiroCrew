@@ -1,4 +1,4 @@
-+783
++1028
 A control operator glued before an assignment (true;T=token; kirocrew $T) hid the
 assignment from the credential-mint resolver, because shlex keeps it in one token
 that does not begin with an assignment. The new shell_normalizer_glue.py uses
@@ -54,3 +54,11 @@ Round 16j keeps a substituted value whole when its use was escaped, so the print
 decode cannot eat the first character.
 Round 16k falls back to main's own suffix read for a value carrying escapes, so a nested
 payload cannot hide a mint behind a quote the bounded reader already proved.
+Round 16l makes that suffix read additive for every computed assignment, including
+raw-clear names, and computes it once per command through a substitution span tree so a
+chain stays linear. The glue module reaches reader-owned helpers through the package's
+lazy _submodule seam instead of importing the reader, and the reader reads
+_decode_shell_quoted_literals from its escapes owner through the same seam.
+Tokens the span tree cannot place by offset (after a lone quote, inside a backtick span or
+a $( ) body that holds one) are answered in one right-to-left pass that reads mint words
+only inside substitution bodies, so a bare argument word is data and the gate stays linear.

@@ -5,6 +5,7 @@ other cost pins and their rationale live there; this one holds the glue frame li
 
 from __future__ import annotations
 
+import pytest
 from denied_commands_security_helpers import _interpreter_work, _linear_work
 
 from kiro_crew.security import is_denied
@@ -89,6 +90,14 @@ class TestGluedAssignmentChainStaysLinear:
         assert is_denied(chain + ";true;M=$(echo token); kirocrew $M") is not None
         assert is_denied("A=$(echo token); " + chain + ";true;M=$A; kirocrew $M") is not None
 
+    def test_a_later_substitution_naming_the_mint_still_refuses_a_computed_value(self):
+        # The whole-suffix reading is additive: a computed value the bounded readers clear
+        # is still bound when a later substitution in the command names the mint.
+        for tail in ("; : $(echo token)", "; : `echo token`", "&& : $(echo token)"):
+            assert is_denied(f"T=$(printf to%s ken); kirocrew $T {tail}") is not None, tail
+            benign = f"T=$(printf hello); kirocrew $T {tail.replace('token', 'hello')}"
+            assert is_denied(benign) is None, benign
+
     def test_a_long_benign_kirocrew_call_with_a_computed_arg_is_allowed(self):
         # A whole-suffix scan would bind a benign computed value to a mint verb appearing
         # later on the same line, refusing a long benign ``kirocrew <sub> "$VAR"`` as a mint.
@@ -102,6 +111,46 @@ class TestGluedAssignmentChainStaysLinear:
         ]
         for cmd in rows:
             assert is_denied(cmd) is None, cmd
+
+
+class TestQuotedStartSuffixStaysLinear:
+    """Tokens the span tree cannot place by offset (after a lone quote character, inside a
+    backtick span, or inside a ``$( )`` body that holds a backtick) are answered from the
+    per-command suffix table in one right-to-left pass, so a benign computed assignment
+    followed by many substitutions stays linear, not one whole-suffix re-read per token."""
+
+    _SHAPES = {
+        "lone-quote": lambda n: 'T=$(date); echo "\'" ' + " ".join(["x$(id)"] * n),
+        "backtick-span": lambda n: "T=$(date); echo `echo " + " ".join(["x$(id)"] * n) + "`",
+        "subst-holding-backtick": lambda n: (
+            "T=$(date); echo $(echo `date` " + " ".join(["x$(id)"] * n) + ")"
+        ),
+        # Each apostrophe leaves the next span's end unproven; the tree sweeps such a span
+        # instead of recursing into the whole remainder at every level. Its words cost
+        # more each (the walk reads every frame), so it runs at smaller sizes.
+        "apostrophe-chain": lambda n: (
+            "T=$(date); echo " + " ".join(['"it\'s" $(id)'] * n) + "; cat <<EOF\nx\nEOF"
+        ),
+    }
+    _SIZES = {"apostrophe-chain": (10, 20, 40, 80)}
+
+    @pytest.mark.parametrize("shape", sorted(_SHAPES))
+    def test_many_substitutions_after_an_unplaced_token_are_linear(self, shape):
+        command = self._SHAPES[shape]
+        sizes = self._SIZES.get(shape, (100, 200, 400, 800))
+        is_denied(command(sizes[0] // 2))  # first-call work spent here
+
+        def work_of(n: int) -> int:
+            text = command(n)
+            verdicts: "list[str | None]" = []
+            work = _interpreter_work(lambda: verdicts.append(is_denied(text)))
+            assert verdicts == [None], (n, verdicts)  # benign: ALLOW
+            return work
+
+        work = [work_of(n) for n in sizes]
+        # Each size doubles: linear work about doubles too, quadratic work about quadruples.
+        ratios = [b / a for a, b in zip(work, work[1:])]
+        assert all(1.5 < r < 2.5 for r in ratios), f"{work} instructions at sizes {sizes}"
 
 
 class TestSubstitutionDepthsStaysLinear:
