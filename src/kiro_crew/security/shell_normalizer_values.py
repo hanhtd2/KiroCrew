@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 
+from .call_views import once_per_call
 from .shell_normalizer_walk import _VAR_USE_RE, _shell_quote_walk
 from .vocabulary import _KILL_BY_NAME_PROGRAMS, _SELF_NAME_RE
 
@@ -85,3 +86,28 @@ def _expand_variable_uses(token: str, values: "dict[str, str]") -> str:
         lambda m: values.get(values.get(m.group(1), ""), m.group(0)),
     )
     return expand(_VAR_USE_RE, token, lambda m: values.get(m.group(1) or m.group(2), m.group(0)))
+
+
+@once_per_call()
+def _mint_verb_in_suffix(joined: str) -> bool:
+    """Main's mint read of an assignment's whole suffix, for a frame that is not padded."""
+    from . import _submodule  # the reader imports this module
+
+    reader = _submodule("shell_normalizer")
+    for body in reader._substitution_bodies(joined):
+        if any(reader._is_mint_verb(word) for word in body.split()):
+            return True
+    return False
+
+
+@once_per_call()
+def _mint_verb_in_text(joined: str) -> bool:
+    """True if *joined* -- a raw assignment value -- computes the credential-minting verb;
+    the per-call memo of :func:`shell_normalizer_glue._minting_names`.
+
+    Pure in its text, so a repeat read is the same answer. A chain of assignments whose
+    values repeat shares its value text; without the memo each frame reads each value again.
+    """
+    from . import _submodule  # the reader imports this module
+
+    return _submodule("shell_normalizer")._value_mints_verb(joined)

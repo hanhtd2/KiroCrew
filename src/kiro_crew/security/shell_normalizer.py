@@ -80,6 +80,8 @@ from .shell_normalizer_values import (  # noqa: F401  (also re-exported for impo
     _INDIRECT_VAR_USE_RE,
     _PARAM_TRANSFORM_RE,
     _expand_variable_uses,
+    _mint_verb_in_suffix,
+    _mint_verb_in_text,
     _protected_name_in_substitution,
 )
 from .shell_normalizer_walk import (  # noqa: F401  (also re-exported for importers)
@@ -1259,17 +1261,6 @@ def _resolve_function_aliases(tokens: "list[str]") -> "list[str]":
     return [aliases.get(tk, tk) for tk in tokens]
 
 
-@once_per_call()
-def _mint_verb_in_text(joined: str) -> bool:
-    """True if *joined* -- a raw assignment value -- computes the credential-minting verb;
-    the per-call memo of :func:`shell_normalizer_glue._minting_names`.
-
-    Pure in its text, so a repeat read is the same answer. A chain of assignments whose
-    values repeat shares its value text; without the memo each frame reads each value again.
-    """
-    return _value_mints_verb(joined)
-
-
 def _value_mints_verb(text: str, *, parse_check: bool = True) -> bool:
     """True if *text* -- a raw assignment value, or a substitution body inside one --
     computes the credential-minting verb.
@@ -1432,6 +1423,12 @@ def _resolve_local_assignments(tokens: "list[str]", command: str = "") -> "list[
                 # ``readonly`` / ``typeset`` argument with the word quoted, or an escaped
                 # ``\\$(`` in a ``-c`` / ``eval`` / backtick payload frame. Either reader
                 # convicting binds the name; both read the value with ``_value_mints_verb``.
+                if not _glue._GLUE_PAD.get():
+                    # A frame that is not padded reads exactly as main does.
+                    if _mint_verb_in_suffix(" ".join(tokens[idx:])):
+                        values[assign.group(1)] = "token"
+                    out.append(token)
+                    continue
                 if minting is None:
                     minting, raw_clear, _ = _glue._raw_value_reads(command)
                 if suffix_mints is None:
