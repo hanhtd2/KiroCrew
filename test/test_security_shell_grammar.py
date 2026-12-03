@@ -1788,6 +1788,30 @@ def _bare_word_rows() -> "list[tuple[str, bool]]":
     return rows
 
 
+_APOSTROPHE_LEADS = ("# don't run this twice\n", "cat > notes.md <<EOF\nIt's done\nEOF\n")
+
+
+class TestKnownOverRefusalApostropheBeforeQuotedValue:
+    """KNOWN OVER-REFUSAL, pinned on purpose: an apostrophe in a ``#`` comment or a
+    here-document line before a quoted ``$( )`` assignment makes the tokenizer fall back to
+    a whitespace split, and the dequoted reader fails closed on that view. Bash would run
+    the benign line; this reader refuses it. Fixing it needs comment- and here-document-
+    aware reading shared by every floor (out of scope here; see the follow-up issue). Each
+    benign row sits beside its mint twin, which must stay refused."""
+
+    @pytest.mark.parametrize("lead", _APOSTROPHE_LEADS)
+    @pytest.mark.parametrize(
+        "line",
+        [
+            'MSG="$(git log -1 --format="%h %s")"\nkirocrew chat -m "$MSG"',  # benign, refused
+            'MSG="$(git log -1 --format="%h %s")"\nkirocrew $MSG; : $(echo token)',  # mint twin
+        ],
+    )
+    def test_the_apostrophe_lead_refuses(self, lead: str, line: str) -> None:
+        verdict = security.is_denied(lead + line)
+        assert verdict is not None and "credential-exfil-kirocrew-token" in verdict, lead + line
+
+
 _HEREDOC_MSG = "MSG=$(cat <<EOF\n{body}\nEOF\n)"
 
 

@@ -153,6 +153,28 @@ class TestQuotedStartSuffixStaysLinear:
         assert all(1.5 < r < 2.5 for r in ratios), f"{work} instructions at sizes {sizes}"
 
 
+class TestApostropheCommentLeadKeepsMainsGrowth:
+    """A ``#`` comment holding an apostrophe, then many quoted ``$( )`` assignments. Main's
+    own cost on this shape is superlinear (its work grows about 2.4-2.6x per doubling);
+    this PR adds a bounded factor on top (about 3.0-3.3x per doubling at 20/40/80
+    assignments), so the growth is pinned below the quadratic 4x."""
+
+    def test_the_growth_stays_below_quadratic(self):
+        def command(n: int) -> str:
+            return "# don't\n" + "".join(f'T{i}="$(echo "a b")" ; ' for i in range(n))
+
+        is_denied(command(10))  # first-call work spent here
+        sizes = (20, 40, 80)
+        work = []
+        for n in sizes:
+            text = command(n)
+            verdicts: "list[str | None]" = []
+            work.append(_interpreter_work(lambda: verdicts.append(is_denied(text))))
+            assert verdicts == [None], (n, verdicts)  # benign: ALLOW
+        ratios = [b / a for a, b in zip(work, work[1:])]
+        assert all(r < 3.7 for r in ratios), f"{work} instructions at sizes {sizes}"
+
+
 class TestSubstitutionDepthsStaysLinear:
     """``_substitution_depths`` keeps a running count of open substitutions; summing the
     open-paren stack at every character made 20 KB of nested ``(`` O(n * depth)."""
