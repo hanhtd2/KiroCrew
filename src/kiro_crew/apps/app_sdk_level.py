@@ -248,6 +248,12 @@ redacted, under core's own credential-read audit.
 Level 42 adds the dashboard SDK's ``ChatPanel`` ``hide`` prop,
 the parts of the panel's chat an app can remove (the follow-up option chips); the backend
 gains nothing at that level.
+
+Level 43 adds two backend SDK reads by reference, neither gated: ``read_prefix_nofollow``,
+the gateway's no-follow read cut at a byte count, which refuses a hardlinked file and
+judges a link by its real target as the whole-file read does; and
+``vetted_executable``, the gateway's provenance check of an executable the app found,
+which only refuses and runs nothing.
 """
 
-APP_SDK_LEVEL = 42
+APP_SDK_LEVEL = 43
