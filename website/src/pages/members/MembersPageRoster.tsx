@@ -52,6 +52,7 @@ import { useAppSelector } from '../../store'
 import { type MembersPageProfileFlight } from './MembersPageProfile'
 import { CrewmateEmptyHero, MemberRow } from './MembersPageRosterRows'
 import OtherCrewsBots from './OtherCrewsBots'
+import CrewBotsPauseMenu from './CrewBotsPauseMenu'
 import { ROSTER_MAX, ROSTER_MIN, type GoneNotice, type PostCreateFailure, type TFn } from './membersPageModel'
 import { type MembersPageDrawers } from './useMembersPageDrawers'
 import { type MembersPageLayout } from './useMembersPageLayout'
@@ -487,6 +488,7 @@ export function MembersPageRosterColumn({
   // What the aggregate chip says: each active filter's menu label with its
   // count (Starred (2), In progress (1), Mine (6)) — and the bare names for
   // the chip's accessible "Clear … filter" name.
+  const countUnknown = !!loadError || postCreateError?.kind === 'roster' || !rowsReady
   const activeFilterNames = useMemo(() => {
     const out: string[] = []
     if (starredOnly) out.push(t('pages.membersPage.filter_starred'))
@@ -645,7 +647,7 @@ export function MembersPageRosterColumn({
                 count reads as a dash until the retry refreshes the list — the SAME
                 dash a failed arrival read shows: one treatment of "count unknown",
                 not a dash in one case and a vanished line in the other. */}
-            <div className={`px-4 pb-2 ${ROW_STATUS_CLS} text-muted`} data-testid="member-count">
+            <div className={`px-4 pb-2 ${ROW_STATUS_CLS} text-muted flex items-center justify-between gap-2`} data-testid="member-count">
               {/* "N of M" while any filter (not the search) narrows the list, so
                   the header never contradicts a 1-row or empty view below it.
                   With no roster to count (the read failed, or the post-create
@@ -653,15 +655,19 @@ export function MembersPageRosterColumn({
                   load the member roster" would state as fact what is only
                   unknown. The rows waiting on the team read (`rowsReady`) read
                   the same way: "8 crewmates" above an empty list contradicts it. */}
-              {loadError || postCreateError?.kind === 'roster' || !rowsReady
-                ? '\u2014'
-                : narrowed
-                  ? t('pages.membersPage.member_count_filtered', {
-                      shown: fmtNumber(sortedMembers.length),
-                      count: shownMembers.length,
-                      n: fmtNumber(shownMembers.length),
-                    })
-                  : t('pages.membersPage.member_count', { count: shownMembers.length })}
+              <span className="min-w-0 truncate">
+                {countUnknown
+                  ? '\u2014'
+                  : narrowed
+                    ? t('pages.membersPage.member_count_filtered', {
+                        shown: fmtNumber(sortedMembers.length),
+                        count: shownMembers.length,
+                        n: fmtNumber(shownMembers.length),
+                      })
+                    : t('pages.membersPage.member_count', { count: shownMembers.length })}
+              </span>
+              {/* Pause or resume several listed Bots at once (the owner's; no trigger while the count is unknown). */}
+              <CrewBotsPauseMenu members={shownMembers} hidden={countUnknown} />
             </div>
             {/* A failed registry read blanks EVERY roster badge at once. That is
                 not "no member has a patrol" — it is a page-level unknown, so it
