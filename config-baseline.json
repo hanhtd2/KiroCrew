@@ -3239,7 +3239,7 @@
         "defer_unattended_consolidation": false,
         "lesson_tier_policy": "off",
         "lesson_fold": "enforce",
-        "pinned_memory": "enforce",
+        "pinned_memory": "off",
         "lesson_topic_index": "off",
         "rule_authority_order": "enforce",
         "member_lesson_dedup": "off",
@@ -3960,13 +3960,13 @@
       "sensitive": false,
       "tags": [],
       "label": "Pinned Memory",
-      "help": "Whether each session keeps pinned memory: entries the agent adds and removes with the pinned_memory tool, all sent again after every compaction of that session. 'enforce' (default) keeps and sends them. 'off' stops sending and changing them; the entries already kept in each chat stay.",
+      "help": "Whether each session keeps pinned memory: entries the agent adds and removes with the pinned_memory tool, all sent again after every compaction of that session. 'off' (default) sends and changes none; the entries already kept in each chat stay. 'enforce' keeps and sends them.",
       "hasChildren": false,
       "enumValues": [
         "off",
         "enforce"
       ],
-      "defaultValue": "enforce"
+      "defaultValue": "off"
     },
     {
       "path": "memory.lesson_topic_index",

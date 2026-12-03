@@ -277,12 +277,14 @@ changes that one setting in place and keeps the lesson's wording and history.
 
 ### Pinned memory
 
-Tell the agent something must not be forgotten for the rest of a chat, and it keeps
+Pinned memory is a preview: it is off until you turn it on with the switch in
+**Settings → Memory**, which carries a Preview badge.
+With it on, tell the agent something must not be forgotten for the rest of a chat, and it keeps
 it as pinned memory; it can also decide that on its own. A line in the chat shows
 each entry added or removed. Every time the chat is compacted, all of it is sent to
 the agent again, nothing left out. When an entry stops applying, the agent removes
-it, and if the set grows large the agent is told to trim it. A switch in
-**Settings → Memory** turns this off; [Configuration](configuration.md) names the
+it, and if the set grows large the agent is told to trim it. Turning the switch off
+again stops it and keeps the entries; [Configuration](configuration.md) names the
 setting.
 
 ## Workspaces

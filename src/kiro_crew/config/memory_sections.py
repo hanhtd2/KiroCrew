@@ -686,14 +686,13 @@ class MemoryConfig:
         ),
     )
     pinned_memory: str = field(
-        default="enforce",
+        default="off",
         metadata=_meta(
             "Pinned Memory",
             "Whether each session keeps pinned memory: entries the agent adds and "
             "removes with the pinned_memory tool, all sent again after every "
-            "compaction of that session. 'enforce' (default) keeps and sends them. "
-            "'off' stops sending and changing them; the entries already kept in each "
-            "chat stay.",
+            "compaction of that session. 'off' (default) sends and changes none; the "
+            "entries already kept in each chat stay. 'enforce' keeps and sends them.",
             enum=list(PINNED_MEMORY_MODES),
         ),
     )

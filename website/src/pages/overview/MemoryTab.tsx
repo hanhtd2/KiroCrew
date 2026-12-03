@@ -517,7 +517,7 @@ function GlobalMemoryTab({ switcher, switcherLine, notices, refreshTrigger, onDi
       if (!settingsEdited.current.idle) setIdleHours(d.history_idle_hours ?? 3)
       if (!settingsEdited.current.days) setMaxDays(d.history_max_days ?? 90)
       setMigrated(d.migrated ?? false)
-      setPinnedMemory((d.pinned_memory ?? 'enforce') !== 'off')
+      setPinnedMemory((d.pinned_memory ?? 'off') !== 'off')
     }, (e: unknown) => setSettingsLoadError(e instanceof Error ? e.message : String(e)))
   }, [])
   // The page's own refresh signal, which also runs on mount and does the
@@ -996,7 +996,10 @@ function GlobalMemoryTab({ switcher, switcherLine, notices, refreshTrigger, onDi
                   describedBy="memory-pinned-memory-help"
                 />
                 <div className="flex flex-col gap-0.5">
-                  <label htmlFor="memory-pinned-memory" className="text-[13px] text-text">{i18nT('pages.overview.memoryTab.pinned_memory')}</label>
+                  <span className="flex items-center gap-1.5">
+                    <label htmlFor="memory-pinned-memory" className="text-[13px] text-text">{i18nT('pages.overview.memoryTab.pinned_memory')}</label>
+                    <Badge variant="aim" className="text-[11px] font-sans px-1.5 py-0 flex-none">{i18nT('pages.overview.memoryTab.pinned_memory_preview')}</Badge>
+                  </span>
                   <p id="memory-pinned-memory-help" className="m-0 text-[12px] text-muted">{i18nT('pages.overview.memoryTab.pinned_memory_help')}</p>
                 </div>
               </div>

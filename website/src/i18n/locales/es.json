@@ -17128,6 +17128,7 @@
         "settings_load_failed": "No se pudieron cargar los ajustes de memoria",
         "pinned_memory": "Memoria fijada",
         "pinned_memory_help": "Se reenvía al agente tras cada compactación.",
+        "pinned_memory_preview": "Vista previa",
         "lessons": "Lecciones",
         "lessons_empty_subtitle": "Las correcciones y preferencias se guardan aquí cuando enseñas al agente.",
         "lessons_refresh_failed": "Lección eliminada, pero no se pudo actualizar la lista",

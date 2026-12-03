@@ -5430,8 +5430,11 @@ start, and the re-sent rule block is ranked against the next turn's text inside 
 37,000-character rule budget, so nothing guarantees a given rule comes back. The agent
 keeps a small set of entries for its own session instead, and the whole set is sent
 again after every compaction. `memory.pinned_memory` (`off` / `enforce`, default
-`enforce`) switches the whole feature; `off` stops sending and changing and leaves the
-state rows.
+`off`) switches the whole feature; `off` stops sending and changing and leaves the
+state rows, and the tool answers that it is off. The Settings -> Memory switch, marked with the
+same Preview badge as other preview settings, turns it on (decision:
+[2026-12-03](../../decisions/2026-12-03-pinned-memory-ships-as-a-preview-off-by-default.md)). The system prompt does not name the tool, so a session where it is off is not told
+to add entries.
 
 - **Only the agent adds.** An entry goes in only through the tool's `add`, on the
   agent's own judgement or because the person said so; nothing is added automatically

@@ -17128,6 +17128,7 @@
         "settings_load_failed": "Impossibile caricare le impostazioni della memoria",
         "pinned_memory": "Memoria fissata",
         "pinned_memory_help": "Inviata di nuovo all'agente dopo ogni compattazione.",
+        "pinned_memory_preview": "Anteprima",
         "lessons": "Lezioni",
         "lessons_empty_subtitle": "Correzioni e preferenze vengono salvate qui quando insegni all'agente.",
         "lessons_refresh_failed": "Lezione eliminata, ma non è stato possibile aggiornare l’elenco",

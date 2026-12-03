@@ -102,7 +102,7 @@ def configured_mode() -> str:
         return pinned_memory_mode_from(getattr(KiroCrewConfig.load().memory, "pinned_memory", None))
     except Exception:
         logger.debug("Could not read memory.pinned_memory; using the default", exc_info=True)
-        return MODE_ENFORCE
+        return MODE_OFF
 
 
 def state_from_json(raw: object) -> State | None:

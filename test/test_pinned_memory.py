@@ -23,6 +23,9 @@ from aiohttp.test_utils import make_mocked_request
 from kiro_crew import pinned_memory as reminders
 from kiro_crew.config.memory_sections import pinned_memory_mode_from
 
+#: ``configured_mode`` before the autouse fixture stubs it.
+_REAL_MODE = reminders.configured_mode
+
 #: Each test's stand-in for the transcripts on disk, by session key.
 _DISK: dict[str, list[dict[str, Any]]] = {}
 
@@ -184,10 +187,21 @@ class TestCompactionAndMidTurnBlocks:
         )
         assert reminders.midturn_text("k") == ""
 
-    def test_the_setting_defaults_to_enforce(self):
-        assert pinned_memory_mode_from(None) == "enforce"
-        assert pinned_memory_mode_from("off") == "off"
-        assert pinned_memory_mode_from("shadow") == "enforce"
+    def test_the_setting_is_off_until_turned_on(self):
+        assert pinned_memory_mode_from(None) == "off"
+        assert pinned_memory_mode_from("shadow") == "off"
+        assert pinned_memory_mode_from("enforce") == "enforce"
+
+    def test_an_unset_config_sends_nothing_and_turning_it_on_sends_the_set(self, monkeypatch):
+        from kiro_crew.config.loader import KiroCrewConfig
+
+        reminders.commit("k", _with("Reply in Chinese"), "x", _Rows())
+        cfg = KiroCrewConfig()
+        monkeypatch.setattr(KiroCrewConfig, "load", classmethod(lambda cls, *a, **k: cfg))
+        monkeypatch.setattr(reminders, "configured_mode", _REAL_MODE)
+        assert reminders.compaction_block("k") == ""
+        cfg.memory.pinned_memory = "enforce"
+        assert "- [m1] Reply in Chinese" in reminders.compaction_block("k")
 
 
 class TestMidTurnSteer:
