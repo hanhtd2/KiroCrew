@@ -459,7 +459,7 @@ class TestRouteSafety:
         monkeypatch.setattr(route, "_slot", lambda state, sk: None)
         return route
 
-    def _request(self, route, monkeypatch, body):
+    def _request(self, route, monkeypatch, body, session_key="k"):
         async def _body(request):
             return body, None
 
@@ -467,7 +467,7 @@ class TestRouteSafety:
         request = make_mocked_request(
             "POST",
             "/api/pinned-memory",
-            headers={"X-Session-Key": "k"},
+            headers={"X-Session-Key": session_key},
             app={"state": SimpleNamespace()},
         )
         request["internal_auth"] = True
@@ -491,7 +491,7 @@ class TestRouteSafety:
         # The live window holds the row at once; the flush saves it, or (a full disk, a
         # closing slot) logs and returns. Only a row read back from disk is "added".
         route = self._route(monkeypatch)
-        slot = SimpleNamespace(messages=[])
+        slot = SimpleNamespace(key="tab", messages=[], linked_session_key="k")
 
         def _live_writer(state, s, sk):
             return lambda text, meta: s.messages.append(
@@ -513,9 +513,26 @@ class TestRouteSafety:
             assert out["ok"] is False and out["reason"] == "not_saved" and out["count"] == 1
             assert _DISK.get("k", []) == []
 
+    @pytest.mark.parametrize("op", ["list", "add", "remove"])
+    def test_a_chat_that_saves_to_another_transcript_is_refused_first(self, monkeypatch, op):
+        # An unbound channel slot runs under ``dashboard:<name>`` but saves to its
+        # channel transcript; every reader opens the session key's file, so a pin
+        # there could never be sent. Nothing is read or written.
+        route = self._route(monkeypatch)
+        slot = SimpleNamespace(
+            key="slack_1.2", messages=[], linked_session_key="", channel_origin=True
+        )
+        monkeypatch.setattr(route, "_slot", lambda state, sk: slot)
+        monkeypatch.setattr(reminders, "load", lambda *a, **k: pytest.fail("read"))
+        body = {"op": op, "text": "a", "id": "m1"}
+        request = self._request(route, monkeypatch, body, session_key="dashboard:slack_1.2")
+        out = json.loads(asyncio.run(route.api_pinned_memory(request)).text)
+        assert out == {"ok": False, "reason": "unsupported_chat"}
+        assert slot.messages == [] and _DISK.get("dashboard:slack_1.2", []) == []
+
     def test_a_readback_that_cannot_read_the_transcript_is_not_saved(self, monkeypatch):
         route = self._route(monkeypatch)
-        slot = SimpleNamespace(messages=[])
+        slot = SimpleNamespace(key="tab", messages=[], linked_session_key="k")
         reads = []
 
         def _read(sk):

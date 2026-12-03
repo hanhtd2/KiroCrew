@@ -5460,12 +5460,12 @@ to add entries.
   window is saved to disk (`flush_slot_now`) and read back before the call answers. The
   flush logs a failed save and returns, so when the transcript on disk does not show the
   new state, or cannot be read, the call answers `not_saved`: the row stays in the live
-  window, and the agent is told a compaction may not carry it. An unbound channel slot
-  saves to its channel transcript while the session key names a `dashboard:` file, so
-  there every change answers `not_saved`, which is true: the compaction read uses that
-  same key. Entry text is collapsed before and after redaction, so the row on disk holds
-  the same text as the live window. There is no file,
-  directory or sandbox leaf the agent could edit; the rows follow the transcript through
+  window, and the agent is told a compaction may not carry it. Every reader opens the
+  file the session key names, so a chat whose slot saves elsewhere (an unbound channel
+  slot: session `dashboard:<name>`, transcript the channel file, `slot_history_key`)
+  is refused first as `unsupported_chat`, with nothing read or written. Entry text is
+  collapsed before and after redaction, so the row on disk holds the same text as the
+  live window. There is no file, directory or sandbox leaf the agent could edit; the rows follow the transcript through
   delete, restore, archive and fork.
 - **Sent whole, nothing cut**, opening with `[Kiro Crew pinned memory]`, one
   `- [id] text` line per entry in the order they were added, the text scrubbed of

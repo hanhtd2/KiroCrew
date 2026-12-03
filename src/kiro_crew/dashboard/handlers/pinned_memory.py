@@ -85,6 +85,14 @@ async def _write(
     return saved.to_json() == after.to_json()
 
 
+def _transcript_is_session_file(slot: Any, session_key: str) -> bool:
+    """Whether *slot* saves its rows to the transcript *session_key* names."""
+    from kiro_crew.dashboard.chat_utils_slots import slot_history_key
+    from kiro_crew.history_files import _safe_key
+
+    return _safe_key(slot_history_key(slot)) == _safe_key(session_key)
+
+
 def _not_saved(after: reminders.State) -> web.Response:
     """A change kept in the live window that the transcript on disk does not hold yet."""
     return web.json_response({"ok": False, "reason": "not_saved", **_size(after)})
@@ -158,6 +166,11 @@ async def _answer(
 ) -> web.Response:
     """Read, check and change the set; the caller holds the session's lock."""
     slot = _slot(state, session_key)
+    if slot is not None and not _transcript_is_session_file(slot, session_key):
+        # Every reader (compaction, mid-turn, this route) opens the session key's
+        # file, but this slot saves to another one (an unbound channel slot), so a
+        # pin here could never be sent. Refused before anything is read or written.
+        return _refusal("unsupported_chat")
     slot_rows = list(getattr(slot, "messages", None) or ())
     try:
         current = await asyncio.to_thread(reminders.load, session_key, slot_rows)

@@ -662,6 +662,7 @@ _REMINDER_REFUSALS = {
         "(now {chars:,}). Remove entries that no longer apply first."
     ),
     "not_an_entry": "No entry has that id. List them with op=list.",
+    "unsupported_chat": "Pinned memory is not available in this chat.",
     "not_saved": (
         "Not confirmed on disk: the change is in this chat, but its saved transcript "
         "does not show it, so a compaction may not carry it."
