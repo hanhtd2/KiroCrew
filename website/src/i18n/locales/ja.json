@@ -6019,6 +6019,10 @@
       "pane_failed_to_load": "ペインの読み込みに失敗",
       "pane_needs_loopback_origin": "このペインにはローカルのダッシュボードアドレスが必要です",
       "pane_needs_loopback_origin_how": "リモートクルーのペインは、ダッシュボードを localhost で開いている場合にのみ埋め込まれます。このペインを使うには、そこでダッシュボードを開いてください。",
+      "relay_pane_expired": "このペインのセッションが終了しました",
+      "relay_pane_expired_how": "中継されたペインは 1 時間ごとに再接続が必要です。未送信のテキストをコピーしてから再接続してください。",
+      "relay_pane_reconnect": "再接続",
+      "relay_pane_unavailable": "このダッシュボードはリレー経由でクルーのペインを開けませんでした。",
       "pane_port_unreachable": "このブラウザーはポート {{port}} に接続できません。ブラウザーとゲートウェイが別のマシンにある可能性が高いです。そのポートも転送する ({{command}}) か、ゲートウェイのホストでダッシュボードを開いてください。同じマシンの場合は、クルーのダッシュボードが再起動中かもしれません。再試行してください。",
       "retry": "再試行",
       "the_tunnel_looks_connected_but_the_remote_dashbo": "トンネルは接続されているように見えますが、クルーのダッシュボードは読み込まれません。再起動している可能性があります。再試行するか、上部のタブを切り替えてください。",
@@ -6714,7 +6718,9 @@
       "expand": "展開",
       "expand_app": "アプリを展開",
       "full_screen": "フルスクリーン",
-      "open_app_full_screen": "アプリを全画面で開く"
+      "open_app_full_screen": "アプリを全画面で開く",
+      "relay_load_failed": "このアプリはリレー経由で読み込めませんでした。",
+      "relay_load_retry": "再試行"
     },
     "mcpBrowserModal": {
       "retry": "再試行",

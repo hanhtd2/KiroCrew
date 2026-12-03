@@ -6371,6 +6371,10 @@
       "pane_failed_to_load": "No se pudo cargar el panel",
       "pane_needs_loopback_origin": "Este panel necesita una dirección de panel de control local",
       "pane_needs_loopback_origin_how": "Los paneles de crew remota solo se incrustan cuando el panel de control está abierto en localhost. Ábrelo ahí para usar este panel.",
+      "relay_pane_expired": "La sesión de este panel terminó",
+      "relay_pane_expired_how": "Un panel retransmitido debe reconectarse una vez por hora. Copia el texto que no hayas enviado y vuelve a conectar.",
+      "relay_pane_reconnect": "Reconectar",
+      "relay_pane_unavailable": "Este panel de control no pudo abrir el panel del equipo a través del relé.",
       "pane_port_unreachable": "Este navegador no puede acceder al puerto {{port}}. Lo más probable es que el navegador y el gateway estén en máquinas distintas: reenvía también ese puerto ({{command}}) o abre el panel en el host del gateway. Si es la misma máquina, puede que el panel de la crew se esté reiniciando; vuelve a intentarlo.",
       "retry": "Reintentar",
       "the_tunnel_looks_connected_but_the_remote_dashbo": "El túnel parece conectado, pero el panel del crew no llegó a cargarse. Puede que se esté reiniciando: reinténtalo o cambia de pestaña arriba.",
@@ -7068,7 +7072,9 @@
       "expand": "Expandir",
       "expand_app": "Expandir la aplicación",
       "full_screen": "Pantalla completa",
-      "open_app_full_screen": "Abrir la aplicación en pantalla completa"
+      "open_app_full_screen": "Abrir la aplicación en pantalla completa",
+      "relay_load_failed": "Esta app no se pudo cargar a través del relé.",
+      "relay_load_retry": "Reintentar"
     },
     "mcpBrowserModal": {
       "retry": "Reintentar",

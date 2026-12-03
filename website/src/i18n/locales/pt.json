@@ -6371,6 +6371,10 @@
       "pane_failed_to_load": "Falha ao carregar o painel",
       "pane_needs_loopback_origin": "Este painel precisa de um endereço de painel de controle local",
       "pane_needs_loopback_origin_how": "Os painéis de crew remota só são incorporados quando o painel de controle está aberto em localhost. Abra-o ali para usar este painel.",
+      "relay_pane_expired": "A sessão deste painel terminou",
+      "relay_pane_expired_how": "Um painel retransmitido precisa se reconectar uma vez por hora. Copie o texto que ainda não enviou e reconecte.",
+      "relay_pane_reconnect": "Reconectar",
+      "relay_pane_unavailable": "Este painel não conseguiu abrir o painel da equipe pelo retransmissor.",
       "pane_port_unreachable": "Este navegador não consegue acessar a porta {{port}}. O mais provável é que o navegador e o gateway estejam em máquinas diferentes: encaminhe essa porta também ({{command}}) ou abra o painel no host do gateway. Se for a mesma máquina, o painel da crew pode estar reiniciando; tente novamente.",
       "retry": "Tentar novamente",
       "the_tunnel_looks_connected_but_the_remote_dashbo": "O túnel parece conectado, mas o painel da crew nunca carregou. Ele pode estar reiniciando — tente novamente ou troque de aba acima.",
@@ -7068,7 +7072,9 @@
       "expand": "Expandir",
       "expand_app": "Expandir o aplicativo",
       "full_screen": "Tela cheia",
-      "open_app_full_screen": "Abrir o aplicativo em tela cheia"
+      "open_app_full_screen": "Abrir o aplicativo em tela cheia",
+      "relay_load_failed": "Este app não pôde carregar pelo relay.",
+      "relay_load_retry": "Tentar novamente"
     },
     "mcpBrowserModal": {
       "retry": "Tentar novamente",

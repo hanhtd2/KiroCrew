@@ -2517,6 +2517,10 @@
       "pane_failed_to_load": "Pane failed to load",
       "pane_needs_loopback_origin": "This pane needs a local dashboard address",
       "pane_needs_loopback_origin_how": "Remote crew panes embed only when the dashboard is open on localhost. Open the dashboard there to use this pane.",
+      "relay_pane_expired": "This pane's session ended",
+      "relay_pane_expired_how": "A relayed pane must reconnect once an hour. Copy any text you have not sent, then reconnect.",
+      "relay_pane_reconnect": "Reconnect",
+      "relay_pane_unavailable": "This dashboard could not open the crew's pane through the relay.",
       "pane_port_unreachable": "This browser cannot reach port {{port}}. Most likely the browser and the gateway are different machines: forward that port too ({{command}}), or open the dashboard on the gateway host. If they are the same machine, the crew's dashboard may be restarting; retry."
     },
     "instanceTabBar": {
@@ -3010,7 +3014,9 @@
       "expand": "Expand",
       "expand_app": "Expand app",
       "full_screen": "Full screen",
-      "open_app_full_screen": "Open app full screen"
+      "open_app_full_screen": "Open app full screen",
+      "relay_load_failed": "This app could not load through the relay.",
+      "relay_load_retry": "Retry"
     },
     "mcpBrowserModal": {
       "retry": "Retry",
