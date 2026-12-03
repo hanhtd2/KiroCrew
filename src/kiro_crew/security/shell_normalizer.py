@@ -1435,7 +1435,7 @@ def _resolve_local_assignments(tokens: "list[str]", command: str = "") -> "list[
                 if minting is None:
                     minting, raw_clear, _ = _glue._raw_value_reads(command)
                 if suffix_mints is None:
-                    suffix_mints = _glue._suffix_mint_verbs(tokens)
+                    suffix_mints = _glue._suffix_mint_verbs(tokens, command, raw_clear)
                 if (
                     assign.group(1) in minting
                     or _glue._token_value_mints_verb(tokens, idx, raw_clear)

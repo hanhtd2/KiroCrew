@@ -124,7 +124,23 @@ def _substitution_text_only(text: str) -> str:
     return "".join(out)
 
 
-def _suffix_mint_verbs(tokens: "list[str]") -> "list[bool]":
+#: Main's whole-suffix floor reads at most this many fallback assignments per frame.
+_FALLBACK_FLOOR_CAP = 64
+
+
+def _split_falls_back(command: str) -> bool:
+    """True when the tokenizer reads *command* with its whitespace fallback split."""
+    decode = _resolver()("shell_normalizer_escapes")._decode_shell_quoted_literals
+    try:
+        shlex.split(decode(command), posix=True)
+    except ValueError:
+        return True
+    return False
+
+
+def _suffix_mint_verbs(
+    tokens: "list[str]", command: str = "", raw_clear: "frozenset[str] | set[str]" = frozenset()
+) -> "list[bool]":
     """The whole-suffix mint verdict for every token index, computed once per command.
 
     A suffix parse sees the direct children of the innermost substitution containing
@@ -166,6 +182,7 @@ def _suffix_mint_verbs(tokens: "list[str]") -> "list[bool]":
         return children
 
     out = [False] * len(tokens)
+    floor: "dict[int, bool]" = {}  # main's suffix verdict, read only on a fallback split
     quote_states = _quote_states(joined)
     fallback = [idx for idx, offset in enumerate(offsets) if quote_states.get(offset) != (0, False)]
     fallback_set = set(fallback)
@@ -244,6 +261,23 @@ def _suffix_mint_verbs(tokens: "list[str]") -> "list[bool]":
             solve(child.children, inside[i], child_suffix[i], depth + 1, child.fallback, child)
 
     solve(children_of(joined, 0), token_indices, False, 0, False)
+    if command and fallback and _split_falls_back(command):
+        # The tokens are the whitespace fallback's degraded view. For a computed assignment
+        # that starts inside the fallback quote, and that the raw walk did not clear, main's
+        # whole-suffix read stays a floor: this reading may add a refusal but never clears
+        # one main's code reaches.
+        mint_verb_in_text = _resolver()("shell_normalizer")._mint_verb_in_text
+        read = 0
+        for idx in fallback:
+            assign = _LOCAL_ASSIGN_RE.match(tokens[idx])
+            if assign and _is_computed_value(assign.group(2)) and assign.group(1) not in raw_clear:
+                if read >= _FALLBACK_FLOOR_CAP:
+                    # shortcut: each read is O(suffix), so the floor stops after the cap and
+                    # the rest fail closed (bound to the verb); raise the cap with a linear read.
+                    floor[idx] = True
+                    continue
+                read += 1
+                floor[idx] = mint_verb_in_text(" ".join(tokens[idx:]))
     if fallback:
         # A token starting inside quotes has no place in the span table. It is answered
         # right to left: the next token's verdict, OR a mint word at or after it that sits
@@ -259,6 +293,8 @@ def _suffix_mint_verbs(tokens: "list[str]") -> "list[bool]":
             if idx in fallback_set:
                 following = out[idx + 1] if idx + 1 < len(tokens) else False
                 out[idx] = following or deepest > depths[start]
+    for idx, floored in floor.items():
+        out[idx] = out[idx] or floored
     return out
 
 

@@ -5,6 +5,8 @@ other cost pins and their rationale live there; this one holds the glue frame li
 
 from __future__ import annotations
 
+import random
+
 import pytest
 from denied_commands_security_helpers import _interpreter_work, _linear_work
 
@@ -173,6 +175,77 @@ class TestApostropheCommentLeadKeepsMainsGrowth:
             assert verdicts == [None], (n, verdicts)  # benign: ALLOW
         ratios = [b / a for a, b in zip(work, work[1:])]
         assert all(r < 3.7 for r in ratios), f"{work} instructions at sizes {sizes}"
+
+
+def _fallback_path_commands(count: int, seed: int) -> "list[str]":
+    """Generated commands on the tokenizer's whitespace-fallback path: an apostrophe lead,
+    then computed assignments, uses and trailing words drawn from mint and harmless parts."""
+    rng = random.Random(seed)
+    leads = ("# don't\n", "cat > n.md <<EOF\nIt's done\nEOF\n", 'echo "don\'t"; ', "# it's ")
+    values = (
+        "$(printf to%s ken)",
+        "$(echo to''ken)",
+        "$(printf hel%s lo)",
+        "$(date)",
+        "$(echo t${E}oken)",
+        "`echo token`",
+        '$(echo "a b")',
+        "$(: x; printf tok)en",
+    )
+    forms = ("T{i}={v}", 'T{i}="{v}"', "export T{i}={v}", 'local "T{i}={v}"')
+    uses = ("kirocrew $T{i}", "kirocrew ${{T{i}%x}}", 'kirocrew "$T{i}"', "echo $T{i}")
+    tails = ("", "; echo token", "; : $(echo token)", "; echo done", " # token")
+    out = []
+    for _ in range(count):
+        parts = [rng.choice(leads)]
+        for i in range(rng.randint(1, 4)):
+            parts.append(rng.choice(forms).format(i=i, v=rng.choice(values)) + "; ")
+            parts.append(rng.choice(uses).format(i=i) + rng.choice(tails) + "; ")
+        out.append("".join(parts).rstrip("; "))
+    return out
+
+
+class TestFallbackFloorCap:
+    """Main's whole-suffix floor on the fallback path reads at most ``_FALLBACK_FLOOR_CAP``
+    assignments per frame; past it each remaining assignment is bound to the verb (fails
+    closed). Under the cap the answers equal the uncapped floor; past it a mint and its
+    copies stay refused, and a line that never calls the product stays allowed."""
+
+    @pytest.mark.timeout(400)  # 2 x 5,000 gate calls, about 85 s on a dev host
+    def test_under_the_cap_the_floor_matches_the_uncapped_read(self, monkeypatch):
+        from kiro_crew.security import shell_normalizer_glue as glue
+
+        commands = _fallback_path_commands(5000, seed=44082)  # at most 4 assignments each
+        capped = [is_denied(c) is not None for c in commands]
+        monkeypatch.setattr(glue, "_FALLBACK_FLOOR_CAP", 10**9)
+        full = [is_denied(c) is not None for c in commands]
+        differ = [c for c, a, b in zip(commands, capped, full) if a != b]
+        assert not differ, differ[:5]
+        assert any(capped) and not all(capped)  # the corpus reaches both verdicts
+
+    _LEAD = "# don't\n" + "".join(f'P{i}="$(printf hel%s lo)"; ' for i in range(70))
+    _MINT = 'T="$(printf to%s ken)"; '
+
+    @pytest.mark.parametrize(
+        "use",
+        [
+            "kirocrew $T",
+            "U=$T; kirocrew $U",
+            'U="$T"; kirocrew $U',
+            "export U=$T; kirocrew $U",
+            "kirocrew ${T%x}",
+        ],
+    )
+    def test_past_the_cap_a_mint_and_its_copies_refuse(self, use):
+        assert is_denied(self._LEAD + self._MINT + use + "; echo token") is not None
+
+    @pytest.mark.parametrize("wrapper", ["eval", "bash -c"])
+    def test_past_the_cap_a_wrapped_mint_refuses(self, wrapper):
+        inner = self._LEAD + self._MINT + "kirocrew $T; echo token"
+        assert is_denied(f'{wrapper} "' + inner.replace('"', '\\"') + '"') is not None
+
+    def test_past_the_cap_a_line_without_the_product_is_allowed(self):
+        assert is_denied(self._LEAD + self._MINT + "echo $T; echo token") is None
 
 
 class TestSubstitutionDepthsStaysLinear:

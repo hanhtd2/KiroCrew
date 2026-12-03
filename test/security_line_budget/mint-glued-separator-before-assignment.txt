@@ -1,4 +1,4 @@
-+1028
++1064
 A control operator glued before an assignment (true;T=token; kirocrew $T) hid the
 assignment from the credential-mint resolver, because shlex keeps it in one token
 that does not begin with an assignment. The new shell_normalizer_glue.py uses
