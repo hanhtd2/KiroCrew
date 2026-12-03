@@ -63,17 +63,18 @@ export function denyOverrideSessionLabel(family: string | undefined): string {
  *  it while the person chooses. */
 export function DenyOverrideWarning({ rule, family, detail, command }: { rule: string; family?: string; detail?: string; command?: string }) {
   return (
-    <div role="alert" data-testid="deny-override-warning" className="px-3.5 pb-2.5 -mt-1 text-[12px] text-text select-text">
+    <div role="alert" data-testid="deny-override-warning" className="flex flex-col min-h-0 overflow-y-auto px-3.5 pb-2.5 -mt-1 text-[12px] text-text select-text">
       <div className="flex items-start gap-1.5 font-medium text-warn">
         <ShieldAlert size={12} className="shrink-0 mt-[3px]" />
         <span className="min-w-0 break-words" data-testid="deny-override-protects">{denyOverrideFamilyLine(family)}</span>
       </div>
       <p className="mt-0.5 break-words">{i18nT('components.denyOverride.not_run')}</p>
       {command && (
-        <div className="mt-1" data-testid="deny-override-command">
+        <div className="mt-1 flex flex-col min-h-0" data-testid="deny-override-command">
           <span className="text-muted">{i18nT('components.denyOverride.command_label')}</span>
           {/* Bounded and scrollable: a long command must not push the card's
-              buttons out of the pane. The whole command stays readable, and
+              buttons out of the pane. It also shrinks below its own cap when the
+              capped card is short of room. The whole command stays readable, and
               the tab stop lets a keyboard user scroll it. */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users scroll the exact command. */}
           <code tabIndex={0} role="region" aria-label={i18nT('components.denyOverride.command_label')} className="mt-0.5 block max-h-[30vh] overflow-y-auto whitespace-pre-wrap break-all rounded-md bg-bg-hover px-2 py-1 font-mono text-[12px]">{command}</code>

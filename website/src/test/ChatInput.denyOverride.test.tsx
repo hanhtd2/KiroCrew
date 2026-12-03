@@ -95,6 +95,29 @@ describe('ChatInput security-rule override card', () => {
     expect(screen.queryByText('Adjust approval mode')).not.toBeInTheDocument()
   })
 
+  it('caps the card as a whole so a long command cannot cover the chat', () => {
+    const long = Array.from({ length: 80 }, (_, i) => `rm -rf /tmp/dir-${i}`).join('\n')
+    renderWithProviders(<ChatInput {...defaultProps} />, { store: createTestStore(stateWithOverrideCard({ deny_override_command: long })) })
+    const card = screen.getByTestId('approval-card')
+    expect(card).toHaveClass('flex', 'flex-col', 'max-h-[50svh]')
+    // The buttons keep their height; the refused command shrinks and scrolls.
+    expect(screen.getByTestId('approval-actions-row')).toHaveClass('shrink-0')
+    expect(screen.getByTestId('deny-override-warning')).toHaveClass('min-h-0', 'overflow-y-auto')
+    expect(screen.getByTestId('deny-override-command')).toHaveClass('min-h-0')
+    const code = screen.getByRole('region', { name: 'Command waiting for your choice' })
+    expect(code).toHaveAttribute('tabindex', '0')
+    expect(code).toHaveClass('overflow-y-auto')
+    expect(code.textContent).toBe(long)
+  })
+
+  it('leaves an ordinary approval card uncapped', () => {
+    const state = stateWithOverrideCard()
+    const meta = (state.chat as unknown as { messages: Array<{ meta?: Record<string, string> }> }).messages[1].meta!
+    for (const k of Object.keys(meta)) if (k.startsWith('deny_override_')) delete meta[k]
+    renderWithProviders(<ChatInput {...defaultProps} />, { store: createTestStore(state) })
+    expect(screen.getByTestId('approval-card')).not.toHaveClass('max-h-[50svh]')
+  })
+
   it('leads with one plain line on what the rule protects, and keeps the rule id behind Details', () => {
     renderWithProviders(<ChatInput {...defaultProps} />, { store: createTestStore(stateWithOverrideCard({ deny_override_family: 'wipe' })) })
     expect(screen.getByTestId('deny-override-protects').textContent)
