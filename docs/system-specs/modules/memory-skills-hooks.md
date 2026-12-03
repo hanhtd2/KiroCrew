@@ -5472,7 +5472,11 @@ state rows.
      `context_assembly/turn.py` → `lessons_parts`, ahead of the owner preferences. It is
      not part of the rule budget: the learned-corrections block that follows is the one
      session start sent, and only its protected room shrinks by the block's size
-     (`compaction_lessons_block(reserved=...)`);
+     (`compaction_lessons_block(reserved=...)`); and on a full session start that is not
+     a slim resume or a minimal turn (`context_assembly/turn_message.py`, through
+     `turn.pinned_memory_part`), because a context rebuild such as a context-cap trim
+     starts one under the same session key and re-sends none of the parts above; a
+     brand-new session has no entries, so it sends nothing there;
   2. inside a running dashboard turn, right after a completed mid-turn compaction
      (`session_events._on_compaction_status`, not on a synthesized terminal), steered
      with the host-notice pattern: `client.steer(text, origin="automation")`, bounded by

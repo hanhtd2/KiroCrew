@@ -238,16 +238,11 @@ def lessons_parts(
     # The session's pinned memory goes first and whole (spec: memory-skills-hooks,
     # Pinned memory). It is not part of the rule budget, so the ranked block below
     # is the one session start sent.
-    _reminders = _reminders_block(
-        session_key=session_key,
-        blocks_reads=blocks_reads,
-        context_groups=context_groups,
-        send=True,
+    _reminders = pinned_memory_part(
+        session_key=session_key, blocks_reads=blocks_reads, context_groups=context_groups
     )
     if _reminders:
-        parts.append(
-            "[REINJECTED AFTER COMPACTION — pinned memory]\n" + _reminders + "[END REINJECTED]\n\n"
-        )
+        parts.append(_reminders)
     _prefs_ctx = _store_admission.compaction_preferences_block(
         builder,
         private=private_owner,
@@ -297,6 +292,24 @@ def lessons_parts(
             + "\n[END REINJECTED]\n\n"
         )
     return parts
+
+
+def pinned_memory_part(
+    *,
+    session_key: str | None,
+    blocks_reads: bool,
+    context_groups: frozenset[str] | None,
+) -> str:
+    """The session's pinned memory in its re-sent frame, ``""`` when there is none."""
+    block = _reminders_block(
+        session_key=session_key,
+        blocks_reads=blocks_reads,
+        context_groups=context_groups,
+        send=True,
+    )
+    if not block:
+        return ""
+    return "[REINJECTED AFTER COMPACTION — pinned memory]\n" + block + "[END REINJECTED]\n\n"
 
 
 def _reminders_block(

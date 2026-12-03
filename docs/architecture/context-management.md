@@ -630,7 +630,8 @@ re-adds, once:
    not forget ([memory-skills-hooks](../system-specs/modules/memory-skills-hooks.md),
    "Pinned memory"), via `context_assembly/turn.py` → `lessons_parts`, ahead of
    the owner preferences and the learned-corrections block, under that block's
-   gates. Every entry, whole, in the order the agent added them; past 6,000
+   gates. A full session start that is not a slim resume or a minimal turn sends it
+   too (`turn.pinned_memory_part`), so a context rebuild under the same key keeps it. Every entry, whole, in the order the agent added them; past 6,000
    characters it carries one line asking the agent to prune. It is not part of the
    rule budget: the learned-corrections block is the one session start sent, and
    only its protected room shrinks by this block's size. The slim resume re-sends it

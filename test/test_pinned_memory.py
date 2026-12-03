@@ -325,6 +325,66 @@ class TestRoute:
         assert out["code"] == "op_invalid"
 
 
+class TestFreshSessionStart:
+    # A context rebuild (a context-cap trim) starts a full new session under the same
+    # key; it re-sends none of the post-compaction parts, so the pins ride it here.
+    @pytest.fixture
+    def builder(self, tmp_path):
+        from kiro_crew.context import ContextBuilder
+        from kiro_crew.memory import MemoryStore
+
+        return ContextBuilder(memory=MemoryStore(workspace=tmp_path / "ws"))
+
+    @pytest.mark.usefixtures("ample_host_resources")
+    def test_a_full_start_carries_the_sessions_pins(self, builder):
+        reminders.commit(
+            "dashboard:tab-1", _with("Reply in Chinese"), "x", _Rows("dashboard:tab-1")
+        )
+        prompt, _ = builder.build_message(
+            "hello", is_new_session=True, session_key="dashboard:tab-1"
+        )
+        assert prompt.count(reminders.PINNED_MEMORY_PREFIX) == 1
+        assert "- [m1] Reply in Chinese" in prompt
+
+    @pytest.mark.usefixtures("ample_host_resources")
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"is_new_session": True},
+            {"is_new_session": True, "resumed": True},
+            {"is_new_session": True, "resumed": True, "needs_reinjection": True},
+            {"is_new_session": False, "needs_reinjection": True},
+        ],
+        ids=["full-start", "slim-resume", "resume-after-compaction", "warm-re-send"],
+    )
+    def test_every_path_that_sends_pins_sends_one_copy(self, builder, kwargs):
+        reminders.commit(
+            "dashboard:tab-1", _with("Reply in Chinese"), "x", _Rows("dashboard:tab-1")
+        )
+        prompt, _ = builder.build_message("hello", session_key="dashboard:tab-1", **kwargs)
+        assert prompt.count(reminders.PINNED_MEMORY_PREFIX) == 1
+
+    @pytest.mark.usefixtures("ample_host_resources")
+    def test_a_full_start_with_reads_blocked_carries_none(self, builder):
+        reminders.commit(
+            "dashboard:tab-1", _with("Reply in Chinese"), "x", _Rows("dashboard:tab-1")
+        )
+        prompt, _ = builder.build_message(
+            "hello", is_new_session=True, session_key="dashboard:tab-1", blocks_reads=True
+        )
+        assert reminders.PINNED_MEMORY_PREFIX not in prompt
+
+    @pytest.mark.usefixtures("ample_host_resources")
+    def test_a_minimal_start_carries_none(self, builder):
+        reminders.commit(
+            "dashboard:tab-1", _with("Reply in Chinese"), "x", _Rows("dashboard:tab-1")
+        )
+        prompt, _ = builder.build_message(
+            "hello", is_new_session=True, session_key="dashboard:tab-1", minimal_context=True
+        )
+        assert reminders.PINNED_MEMORY_PREFIX not in prompt
+
+
 class TestLessonsBlockUnchanged:
     def test_the_lessons_renderer_takes_no_reminder_budget(self):
         import inspect
