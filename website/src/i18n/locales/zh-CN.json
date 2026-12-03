@@ -7522,6 +7522,10 @@
       "updated": "已更新经验：{{rule}}",
       "review": "查看经验"
     },
+    "pinnedMemoryChanged": {
+      "added": "已添加固定记忆：{{text}}",
+      "removed": "已移除固定记忆：{{text}}"
+    },
     "selfChange": {
       "changed_display_name": "{{name}} 改了名字",
       "changed_description": "{{name}} 更新了简介",

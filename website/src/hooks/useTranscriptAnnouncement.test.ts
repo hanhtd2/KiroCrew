@@ -559,6 +559,16 @@ describe('useTranscriptAnnouncement rows that arrive finished', () => {
     expect(result.current).toBe('Delivery not confirmed yet.')
   })
 
+  it('speaks a pinned-memory change card as a notice, and no other card', () => {
+    const user = { role: 'user', content: 'hi', meta: { clientTs: 'c1' } }
+    const { result, rerender } = render([user])
+    rerender({ rows: [user, { role: 'card', content: 'Pinned memory added: reply in Chinese', meta: { card: { surface: 'pinned' } } }], streamingNow: false })
+    expect(result.current).toBe('Pinned memory added: reply in Chinese')
+    const lesson = render([user])
+    lesson.rerender({ rows: [user, { role: 'card', content: 'Lesson saved: use pnpm', meta: { card: { surface: 'lesson' } } }], streamingNow: false })
+    expect(lesson.result.current).not.toBe('Lesson saved: use pnpm')
+  })
+
   it('holds a notice and a gateway status row that arrive during a running turn, and speaks each once', () => {
     const user = { role: 'user', content: 'go', meta: { clientTs: 'c1' } }
     const notice = { role: 'notice', content: 'Switched to a fallback model.', ts: 't-n' }

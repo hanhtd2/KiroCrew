@@ -7522,6 +7522,10 @@
       "updated": "レッスンを更新しました: {{rule}}",
       "review": "レッスンを確認"
     },
+    "pinnedMemoryChanged": {
+      "added": "ピン留めメモリに追加しました: {{text}}",
+      "removed": "ピン留めメモリから削除しました: {{text}}"
+    },
     "selfChange": {
       "changed_display_name": "{{name}} が名前を変更しました",
       "changed_description": "{{name}} が説明を更新しました",

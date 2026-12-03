@@ -12,7 +12,8 @@ import { Provider } from 'react-redux'
 import { store as reduxStore } from '../store'
 import '../api/client'
 import { i18nT } from '../i18n/t'
-import ConversationCard, { readLessonSavedRef } from './ConversationCard'
+import ConversationCard, { readLessonSavedRef, readPinnedMemoryRef } from './ConversationCard'
+import { defaultMessageRenderers, resolveRenderer } from '../app-sdk/messageRenderers'
 import { LESSONS_ROUTE, lessonsRoute } from './LessonSavedRow'
 import type { ChatMessage } from '../types'
 
@@ -136,5 +137,53 @@ describe('the row', () => {
   it('draws nothing for a malformed lesson row', () => {
     renderRow(row({ rule: 42 }))
     expect(screen.queryByTestId('lesson-saved-row')).toBeNull()
+  })
+})
+
+function pinnedRow(card: Record<string, unknown>): ChatMessage {
+  return {
+    role: 'card',
+    content: 'Pinned memory added: reply in Chinese',
+    cls: 'msg msg-card',
+    ts: '2026-12-03T10:00:00Z',
+    meta: { mid: 'm-2', kind: 'session_reminders', card: { surface: 'pinned', id: 'p1', slot: SLOT, text: 'reply in Chinese', status: 'added', ...card } },
+  }
+}
+
+describe('a pinned memory change, the same pill', () => {
+  it('reads a pinned row, its change, and nothing malformed', () => {
+    expect(readPinnedMemoryRef(pinnedRow({}))).toEqual({ surface: 'pinned', id: 'p1', slot: SLOT, text: 'reply in Chinese', status: 'added' })
+    expect(readPinnedMemoryRef(pinnedRow({ status: 'removed' }))?.status).toBe('removed')
+    expect(readPinnedMemoryRef(pinnedRow({ text: '' }))).toBeNull()
+    expect(readPinnedMemoryRef({ ...pinnedRow({}), role: 'notice' })).toBeNull()
+    expect(readLessonSavedRef(pinnedRow({}))).toBeNull()
+  })
+
+  it('draws the change with nothing to press', () => {
+    renderRow(pinnedRow({ status: 'removed' }))
+    const card = screen.getByTestId('conversation-card')
+    expect(card).toHaveAttribute('data-card-surface', 'pinned')
+    expect(screen.getByTestId('pinned-memory-row')).toHaveAttribute('data-pinned-status', 'removed')
+    expect(card.querySelector('a, button')).toBeNull()
+  })
+
+  it('shows the full entry on keyboard focus of the pill', () => {
+    renderRow(pinnedRow({}))
+    const pill = screen.getByTestId('pinned-memory-pill')
+    expect(pill).toHaveAttribute('tabindex', '0')
+    fireEvent.focus(pill)
+    expect(screen.getByRole('tooltip')).toHaveTextContent(screen.getByTestId('pinned-memory-text').textContent ?? '')
+  })
+})
+
+describe('a host without the card stores', () => {
+  it('draws a pinned change as its one-line text, and a lesson card not at all', () => {
+    const draw = (m: ChatMessage) => {
+      const r = resolveRenderer(m, defaultMessageRenderers)
+      const node = r?.render(m, { messages: [m], index: 0, row: (n: React.ReactNode) => n } as never)
+      return render(<>{node}</>).container
+    }
+    expect(draw(pinnedRow({}))).toHaveTextContent('Pinned memory added: reply in Chinese')
+    expect(draw(row({})).textContent).toBe('')
   })
 })

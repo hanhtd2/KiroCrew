@@ -14,10 +14,11 @@ applying. An
 ``add`` that would pass :data:`HARD_CHARS` is refused with a plain reason, so the set
 never grows without the agent being told.
 
-**State lives in the session's own transcript.** Every change appends one ``notice`` row
-whose ``meta.kind`` is :data:`REMINDERS_KIND` and whose ``meta.state`` holds the whole
-set. The current state is the newest such row, found by a backward scan of the live window,
-then the transcript chain, then its size-rotated archive. It is read each time and never
+**State lives in the session's own transcript.** Every change appends one ``card`` row
+(:data:`STATE_ROLE`, drawn by the dashboard as the change) whose ``meta.kind`` is
+:data:`REMINDERS_KIND` and whose ``meta.state`` holds the whole set; a ``notice`` row
+with the same meta reads the same. The current state is the newest such row, found by a
+backward scan of the live window, then the transcript chain, then its size-rotated archive. It is read each time and never
 cached, so the rows follow the transcript through delete, restore, archive and fork, and a
 read that fails is an error, never an empty set. Only the gateway route writes them
 (``dashboard/handlers/pinned_memory.py``), one call per session at a time.
@@ -134,7 +135,8 @@ def scan_rows(rows: Iterable[Mapping[str, Any]]) -> State | None:
     """The state of the newest state row in *rows*, scanning from the end; ``None`` if none."""
     ordered = rows if isinstance(rows, Sequence) else list(rows)
     for row in reversed(ordered):
-        if not isinstance(row, Mapping) or row.get("role") != "notice":
+        role = row.get("role") if isinstance(row, Mapping) else None
+        if not isinstance(role, str) or role not in _STATE_ROLES:
             continue
         meta = row.get("meta")
         if isinstance(meta, Mapping) and meta.get("kind") == REMINDERS_KIND:
@@ -272,6 +274,11 @@ def load(session_key: str, rows: Sequence[Mapping[str, Any]] | None = None) -> S
 #: Appends one state row: ``(visible text, meta)``.
 Writer = Callable[[str, dict[str, Any]], None]
 
+#: The role a state row is written with: the dashboard draws it as the change's card.
+STATE_ROLE: Final = "card"
+#: The roles a state row is read from: a transcript may also hold ``notice`` state rows.
+_STATE_ROLES: Final = frozenset({STATE_ROLE, "notice"})
+
 
 def transcript_writer(session_key: str) -> Writer:
     """A writer for a session with no live window: the transcript's own append, which redacts."""
@@ -279,7 +286,7 @@ def transcript_writer(session_key: str) -> Writer:
     def _write(text: str, meta: dict[str, Any]) -> None:
         from kiro_crew.history import ConversationLog
 
-        ConversationLog().append(session_key, "notice", text, cls="msg msg-info", extra_meta=meta)
+        ConversationLog().append(session_key, STATE_ROLE, text, cls="msg msg-card", extra_meta=meta)
 
     return _write
 
@@ -289,9 +296,23 @@ def short_text(text: str) -> str:
     return text if len(text) <= _SHORT_TEXT else text[: _SHORT_TEXT - 1] + "…"
 
 
-def commit(session_key: str, state: State, text: str, writer: Writer) -> State:
-    """Append *state* as the session's newest state row and keep it as the current state."""
-    writer(text, {"kind": REMINDERS_KIND, "state": state.to_json()})
+def commit(
+    session_key: str,
+    state: State,
+    text: str,
+    writer: Writer,
+    *,
+    card: Mapping[str, Any] | None = None,
+) -> State:
+    """Append *state* as the session's newest state row and keep it as the current state.
+
+    *card* is what the dashboard draws for the change (``chat_cards.pinned_memory_card``);
+    *text* is the row's one line wherever a card is not drawn.
+    """
+    meta: dict[str, Any] = {"kind": REMINDERS_KIND, "state": state.to_json()}
+    if card:
+        meta["card"] = dict(card)
+    writer(text, meta)
     return state
 
 

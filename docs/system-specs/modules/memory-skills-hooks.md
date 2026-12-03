@@ -5445,11 +5445,16 @@ to add entries.
   never reused). An id gives the order the route kept the entry in. Adds sent in one
   parallel batch have no send order the gateway can see, so their ids follow the order
   each call takes the session's lock; none is lost.
-- **State lives in the transcript.** Every change appends one `notice` row with
-  `meta.kind = "session_reminders"` (stored data, kept so rows already written still
-  read) and `meta.state = {entries, next_id}`; each entry is
-  `{id, text, added_at}`. The row's visible text names the change in one line
-  ("Pinned memory added: <text>", 80 characters). The current state is the newest
+- **State lives in the transcript.** Every change appends one `card` row
+  (`pinned_memory.STATE_ROLE`; a `notice` row with the same meta, which a transcript
+  may also hold, reads the same) with `meta.kind = "session_reminders"` (stored data,
+  kept so rows already written still read) and `meta.state = {entries, next_id}`;
+  each entry is `{id, text, added_at}`. The same row carries `meta.card`, surface
+  `pinned` (`chat_cards.pinned_memory_card`: the entry text redacted, single-line and
+  at most 300 characters, and `status` `added` or `removed`), which the dashboard draws
+  as the saved-lesson pill does (`cards/LessonSavedRow.PinnedMemoryRow`), with nothing
+  to press: the set has no page to review it on. The row's text names the change in
+  one line ("Pinned memory added: <text>", 80 characters) wherever a card is not drawn. The current state is the newest
   such row, found by a backward scan each time it is needed (`load`): the live dashboard
   window first, then the session's own transcript on disk, then its size-rotated archive. It is
   never cached, so a deleted or replaced transcript takes its set with it. A read that

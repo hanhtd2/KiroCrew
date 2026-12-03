@@ -7522,6 +7522,10 @@
       "updated": "학습 내용 업데이트됨: {{rule}}",
       "review": "학습 내용 검토"
     },
+    "pinnedMemoryChanged": {
+      "added": "고정 메모리에 추가됨: {{text}}",
+      "removed": "고정 메모리에서 제거됨: {{text}}"
+    },
     "selfChange": {
       "changed_display_name": "{{name}}이(가) 이름을 바꿨습니다",
       "changed_description": "{{name}}이(가) 설명을 업데이트했습니다",

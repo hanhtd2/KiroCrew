@@ -42,6 +42,8 @@ SURFACE_GUIDE = "guide"
 SURFACE_SELF = "self"
 #: A lesson the agent just saved (``learn_add``), with a link to review it.
 SURFACE_LESSON = "lesson"
+#: An entry the agent just added to or removed from the session's pinned memory.
+SURFACE_PINNED = "pinned"
 
 #: The status a proposal is born with, per surface.
 _PROPOSED = {SURFACE_CHANGE: "pending", SURFACE_GUIDE: "offered"}
@@ -517,3 +519,24 @@ def record_lesson_saved(
         _append_row(slot, f"Lesson {'updated' if status == 'enriched' else 'saved'}: {text}", meta)
     except Exception:
         logger.warning("could not record a saved lesson in its conversation", exc_info=True)
+
+
+#: The two changes a ``pinned`` row draws.
+PINNED_ADDED = "added"
+PINNED_REMOVED = "removed"
+
+
+def pinned_memory_card(slot_key: str, entry_text: str, status: str) -> dict[str, Any]:
+    """The ``card`` part of a pinned-memory state row: the entry and its change.
+
+    The same display-only shape as a ``lesson`` row (one row per change, the text
+    redacted, single-line and bounded); the row it rides is also the set's state
+    row (:mod:`kiro_crew.pinned_memory`), so it is written once, by the route.
+    """
+    return _row_meta(
+        SURFACE_PINNED,
+        uuid.uuid4().hex[:16],
+        slot_key,
+        text=_clean(entry_text, _LESSON_RULE_MAX),
+        status=status if status in (PINNED_ADDED, PINNED_REMOVED) else None,
+    )["card"]

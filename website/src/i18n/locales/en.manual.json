@@ -3358,6 +3358,10 @@
       "updated": "Lesson updated: {{rule}}",
       "review": "Review lessons"
     },
+    "pinnedMemoryChanged": {
+      "added": "Pinned memory added: {{text}}",
+      "removed": "Pinned memory removed: {{text}}"
+    },
     "selfChange": {
       "changed_display_name": "{{name}} changed its name",
       "changed_description": "{{name}} updated its description",

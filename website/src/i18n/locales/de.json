@@ -7722,6 +7722,10 @@
       "updated": "Lektion aktualisiert: {{rule}}",
       "review": "Lektionen ansehen"
     },
+    "pinnedMemoryChanged": {
+      "added": "Zum angehefteten Gedächtnis hinzugefügt: {{text}}",
+      "removed": "Aus dem angehefteten Gedächtnis entfernt: {{text}}"
+    },
     "selfChange": {
       "changed_display_name": "{{name}} hat den Namen geändert",
       "changed_description": "{{name}} hat die Beschreibung aktualisiert",

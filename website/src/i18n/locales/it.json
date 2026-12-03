@@ -7922,6 +7922,10 @@
       "updated": "Lezione aggiornata: {{rule}}",
       "review": "Rivedi le lezioni"
     },
+    "pinnedMemoryChanged": {
+      "added": "Aggiunto alla memoria fissata: {{text}}",
+      "removed": "Rimosso dalla memoria fissata: {{text}}"
+    },
     "selfChange": {
       "changed_display_name": "{{name}} ha cambiato nome",
       "changed_description": "{{name}} ha aggiornato la descrizione",

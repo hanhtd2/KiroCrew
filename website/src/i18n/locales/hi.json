@@ -7722,6 +7722,10 @@
       "updated": "सीख अपडेट की गई: {{rule}}",
       "review": "सीखें देखो"
     },
+    "pinnedMemoryChanged": {
+      "added": "पिन की गई स्मृति में जोड़ा गया: {{text}}",
+      "removed": "पिन की गई स्मृति से हटाया गया: {{text}}"
+    },
     "selfChange": {
       "changed_display_name": "{{name}} ने अपना नाम बदला",
       "changed_description": "{{name}} ने अपना विवरण बदला",

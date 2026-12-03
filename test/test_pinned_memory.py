@@ -51,7 +51,7 @@ class _Rows:
         self.rows = _DISK.setdefault(session_key, [])
 
     def __call__(self, text: str, meta: dict[str, Any]) -> None:
-        self.rows.append({"role": "notice", "content": text, "meta": meta})
+        self.rows.append({"role": reminders.STATE_ROLE, "content": text, "meta": meta})
 
 
 def _with(*texts: str) -> reminders.State:
@@ -70,6 +70,20 @@ class TestState:
         loaded = reminders.scan_rows([{"role": "user", "content": "hi"}, *rows.rows])
         assert loaded == state
         assert [e.id for e in loaded.entries] == ["m2"] and loaded.next_id == 3
+
+    @pytest.mark.parametrize("role", [["card"], {"x": 1}, None, 3])
+    def test_a_malformed_newer_row_does_not_hide_the_state(self, role):
+        rows = _Rows()
+        reminders.commit("k", _with("Reply in Chinese"), "x", rows)
+        state = reminders.scan_rows([*rows.rows, {"role": role, "content": "x"}])
+        assert state is not None and [e.text for e in state.entries] == ["Reply in Chinese"]
+
+    def test_a_notice_state_row_reads_like_a_card_row(self):
+        rows = _Rows()
+        reminders.commit("k", _with("Reply in Chinese"), "x", rows)
+        as_notice = [{**rows.rows[0], "role": "notice"}]
+        assert reminders.scan_rows(as_notice) == reminders.scan_rows(rows.rows)
+        assert reminders.scan_rows([{**rows.rows[0], "role": "assistant"}]) is None
 
     def test_ids_are_never_reused_after_a_remove(self):
         state = reminders.removed(_with("a", "b"), "m2")
@@ -301,6 +315,17 @@ class TestRoute:
         out = self._call(monkeypatch, {"op": "remove", "id": "m1"})
         assert out["outcome"] == "removed" and out["count"] == 0
         assert self._call(monkeypatch, {"op": "remove", "id": "m1"})["reason"] == "not_an_entry"
+
+    def test_each_change_is_its_own_card_carrying_the_entry_and_the_change(self, monkeypatch):
+        self._call(monkeypatch, {"op": "add", "text": "Reply in Chinese"})
+        self._call(monkeypatch, {"op": "remove", "id": "m1"})
+        cards = [row["meta"]["card"] for row in _DISK["k"]]
+        assert [row["role"] for row in _DISK["k"]] == ["card", "card"]
+        assert [(c["surface"], c["text"], c["status"]) for c in cards] == [
+            ("pinned", "Reply in Chinese", "added"),
+            ("pinned", "Reply in Chinese", "removed"),
+        ]
+        assert cards[0]["id"] != cards[1]["id"] and all(c["slot"] == "k" for c in cards)
 
     def test_the_add_answer_carries_the_prune_line_past_the_soft_line(self, monkeypatch):
         reminders.commit("k", _with("w" * reminders.SOFT_CHARS), "x", _Rows())

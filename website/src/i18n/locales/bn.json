@@ -7722,6 +7722,10 @@
       "updated": "শিক্ষা হালনাগাদ হয়েছে: {{rule}}",
       "review": "শিক্ষাগুলো দেখো"
     },
+    "pinnedMemoryChanged": {
+      "added": "পিন করা স্মৃতিতে যোগ হয়েছে: {{text}}",
+      "removed": "পিন করা স্মৃতি থেকে সরানো হয়েছে: {{text}}"
+    },
     "selfChange": {
       "changed_display_name": "{{name}} নাম বদলেছে",
       "changed_description": "{{name}} বিবরণ হালনাগাদ করেছে",

@@ -8122,6 +8122,10 @@
       "updated": "Урок обновлён: {{rule}}",
       "review": "Просмотреть уроки"
     },
+    "pinnedMemoryChanged": {
+      "added": "Добавлено в закреплённую память: {{text}}",
+      "removed": "Удалено из закреплённой памяти: {{text}}"
+    },
     "selfChange": {
       "changed_display_name": "{{name}} изменил имя",
       "changed_description": "{{name}} обновил описание",

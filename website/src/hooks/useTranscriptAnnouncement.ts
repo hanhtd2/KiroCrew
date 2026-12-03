@@ -301,7 +301,8 @@ export function useTranscriptAnnouncement(
     sentListeners.add(listener)
     return () => { sentListeners.delete(listener) }
   }, [announceSent])
-  const role = lastMsg?.role
+  // A pinned-memory change is a `card` row drawn as a quiet line, spoken as a notice is.
+  const role = lastMsg?.role === 'card' && (lastMsg?.meta?.card as { surface?: unknown } | undefined)?.surface === 'pinned' ? 'notice' : lastMsg?.role
   // A system notice (compaction, a session reload) is an assistant row the
   // transcript draws as a status card, not a reply, so it is never spoken as one.
   const systemNotice = isSystemNoticeKind(lastMsg?.kind ?? (lastMsg?.meta?.kind as string | undefined))

@@ -13,6 +13,7 @@ through the transcript's own append.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from aiohttp import web
 
 from kiro_crew import pinned_memory as reminders
+from kiro_crew.dashboard import chat_cards
 from kiro_crew.dashboard.handlers._shared import (
     _blocks_reads_session,
     _is_restricted_session,
@@ -41,7 +43,7 @@ def _writer(state: DashboardState, slot: Any, session_key: str) -> reminders.Wri
     from kiro_crew.dashboard.state import append_and_surface
 
     def _write(text: str, meta: dict[str, Any]) -> None:
-        append_and_surface(state, slot, "notice", text, "msg msg-info", meta=meta)
+        append_and_surface(state, slot, reminders.STATE_ROLE, text, "msg msg-card", meta=meta)
 
     return _write
 
@@ -64,15 +66,35 @@ def reset_for_tests() -> None:
 
 
 async def _write(
-    state: DashboardState, slot: Any, session_key: str, after: reminders.State, text: str
+    state: DashboardState,
+    slot: Any,
+    session_key: str,
+    after: reminders.State,
+    entry_text: str,
+    status: str,
 ) -> bool:
-    """Write *after* as the session's newest state row; ``True`` once it is on disk."""
+    """Write *after* as the session's newest state row; ``True`` once it is on disk.
+
+    The row is also the change's card (*status* ``added`` or ``removed``, the entry's
+    text), with one line of text wherever a card is not drawn.
+    """
+    text = f"Pinned memory {status}: {reminders.short_text(entry_text)}"
+    card = chat_cards.pinned_memory_card(
+        getattr(slot, "key", "") or session_key, entry_text, status
+    )
     if slot is None:
         await asyncio.to_thread(
-            reminders.commit, session_key, after, text, reminders.transcript_writer(session_key)
+            functools.partial(
+                reminders.commit,
+                session_key,
+                after,
+                text,
+                reminders.transcript_writer(session_key),
+                card=card,
+            )
         )
         return True
-    reminders.commit(session_key, after, text, _writer(state, slot, session_key))
+    reminders.commit(session_key, after, text, _writer(state, slot, session_key), card=card)
     # The live window is saved on a timer; save this slot now so the change is on disk
     # before the agent is told it was kept, and before a prompt build reads it there.
     await asyncio.to_thread(state.flush_slot_now, slot)
@@ -207,7 +229,8 @@ async def _answer(
             slot,
             session_key,
             after,
-            f"Pinned memory added: {reminders.short_text(text)}",
+            text,
+            chat_cards.PINNED_ADDED,
         ):
             return _not_saved(after)
         return web.json_response(
@@ -225,7 +248,8 @@ async def _answer(
         slot,
         session_key,
         after,
-        f"Pinned memory removed: {reminders.short_text(entry.text)}",
+        entry.text,
+        chat_cards.PINNED_REMOVED,
     ):
         return _not_saved(after)
     return web.json_response({"ok": True, "outcome": "removed", **_size(after)})
