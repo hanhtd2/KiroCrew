@@ -1829,6 +1829,26 @@ class TestFallbackSplitKeepsMainsSuffixFloor:
         assert verdict is not None and "credential-exfil-kirocrew-token" in verdict, command
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        # KNOWN OVER-REFUSAL: an apostrophe in a comment before a glued quoted value; the
+        # padded frame's degraded fallback tokens cannot bound the value (fails closed).
+        '# don\'t run this twice\ntrue;MSG="$(git log -1 --format="%h %s")"\n'
+        'kirocrew chat -m "$MSG"',
+        # KNOWN OVER-REFUSAL: the pad reads an assignment inside ``${x:-$( )}`` as one in
+        # the parent shell (no per-shell scope tracking; fails closed).
+        "ACTION=chat; echo ${x:-$(true;ACTION=token; echo ok)}; kirocrew $ACTION -m hello",
+        # KNOWN OVER-REFUSAL: the pad reads ``;;`` before a case pattern as a same-shell
+        # separator and ``ACTION=token)`` as an assignment (fails closed).
+        "ACTION=chat; case x in y) :;;ACTION=token) :;; esac; kirocrew $ACTION -m hello",
+    ],
+)
+def test_known_over_refusals_on_the_glued_frame(command: str) -> None:
+    verdict = security.is_denied(command)
+    assert verdict is not None and "credential-exfil-kirocrew-token" in verdict, command
+
+
 _HEREDOC_MSG = "MSG=$(cat <<EOF\n{body}\nEOF\n)"
 
 
