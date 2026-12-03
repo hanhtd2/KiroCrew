@@ -63,7 +63,9 @@ export function denyOverrideSessionLabel(family: string | undefined): string {
  *  it while the person chooses. */
 export function DenyOverrideWarning({ rule, family, detail, command }: { rule: string; family?: string; detail?: string; command?: string }) {
   return (
-    <div role="alert" data-testid="deny-override-warning" className="px-3.5 pb-2.5 -mt-1 text-[12px] text-text select-text">
+    // `min-h-0 overflow-y-auto`: in a pane too short for the whole card, the
+    // warning gives way and scrolls, so the buttons above it stay in the pane.
+    <div role="alert" data-testid="deny-override-warning" className="min-h-0 overflow-y-auto px-3.5 pb-2.5 -mt-1 text-[12px] text-text select-text">
       <div className="flex items-start gap-1.5 font-medium text-warn">
         <ShieldAlert size={12} className="shrink-0 mt-[3px]" />
         <span className="min-w-0 break-words" data-testid="deny-override-protects">{denyOverrideFamilyLine(family)}</span>
