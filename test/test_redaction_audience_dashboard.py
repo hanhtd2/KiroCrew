@@ -22,7 +22,7 @@ from kiro_crew import redaction_seams
 from kiro_crew.dashboard import redaction_audience
 from kiro_crew.dashboard.state import SlotOrigin
 from kiro_crew.security import StreamRedactor, redact
-from kiro_crew.testing.synthetic_credentials import github_classic
+from kiro_crew.testing.synthetic_credentials import ALNUM, github_classic, synth
 from kiro_crew.testing.wait import FALLBACK_TIMEOUT_SECS, async_wait_until, finished
 
 _SLOT = "audience-slot"
@@ -518,3 +518,171 @@ def test_a_frame_built_while_off_is_redacted_for_a_non_owner_once_on(monkeypatch
     shown = ra.for_socket({}, frame, owner=False)
     assert shown is not None and token not in shown
     assert ra.for_socket({}, frame, owner=True) == frame
+
+
+# ── a native sub-agent card's streamed text ──
+
+_CARD_VALUES = (synth(600, ALNUM, 11), synth(64, "0123456789abcdef", 12))
+_CARD_TEXT = (
+    "Here is your link: https://my-bucket.s3.us-east-1.amazonaws.com/report.csv?X-Amz-Date=1"
+    f"&X-Amz-Security-Token={_CARD_VALUES[0]}&X-Amz-Signature={_CARD_VALUES[1]} and that is all"
+)
+
+
+def _card_text(socket: _Socket, card: str) -> str:
+    return "".join(
+        f["data"]["text"]
+        for f in socket.sent
+        if f["type"] == "subagent_chunk" and f["data"]["id"] == card
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_card_value_cut_across_two_slices_is_hidden_from_a_non_owner(state, monkeypatch):
+    monkeypatch.setattr(redaction_seams, "_redaction_off", True)
+    state._ws_client_allowed = lambda *_args, **_kwargs: True
+    owner, teammate = _Socket(), _Socket()
+    state._ws_clients.extend([owner, teammate])
+    state._owner_ws_clients.add(owner)
+    sent: list[dict] = []
+    for cut in range(1, len(_CARD_TEXT), 7):
+        card = f"native:child-{cut}"
+        # The card's text cut in two, then the tool line the card streams next.
+        for part in (_CARD_TEXT[:cut], _CARD_TEXT[cut:], "→ Read\n"):
+            sent.append({"id": card, "slot": _SLOT, "text": part})
+            state.broadcast_ws("subagent_chunk", sent[-1])
+        state.broadcast_ws("subagent_done", {"id": card, "slot": _SLOT, "elapsed": 1})
+        await _settle(state)
+        shown = _card_text(teammate, card)
+        for value in _CARD_VALUES:
+            assert not any(value[i : i + 12] in shown for i in range(len(value) - 11)), cut
+        assert shown.startswith("Here is your link: "), cut
+    # The owner's socket reads every slice as the card sent it.
+    owner_slices = [f["data"] for f in owner.sent if f["type"] == "subagent_chunk"]
+    assert [(f["id"], f["text"]) for f in owner_slices] == [(f["id"], f["text"]) for f in sent]
+    assert teammate.get(redaction_audience._CARD_STREAMS_WS_KEY) == {}
+
+
+def test_a_cards_stream_outlives_a_snapshot_ends_at_its_done_or_chat_done_and_is_bounded(
+    monkeypatch,
+):
+    socket, card = _Socket(), "native:child-20817"
+    held_by = redaction_audience._CARD_STREAMS_WS_KEY
+    monkeypatch.setattr(redaction_audience, "_frames", {})
+
+    def slice_(text: str, card: str = card) -> str | None:
+        frame = {"type": "subagent_chunk", "data": {"id": card, "slot": _SLOT, "text": text}}
+        return redaction_audience.for_socket(socket, json.dumps(frame), owner=False)
+
+    def end(kind: str, batch: bool = False, card: str = card, **fields: object) -> dict:
+        frame: dict = {"type": kind, "data": {"id": card, "slot": _SLOT, **fields}}
+        if batch:
+            frame = {"type": "subagent_snapshot_batch", "data": {"items": [frame]}}
+        shown = redaction_audience.for_socket(socket, json.dumps(frame), owner=False)
+        assert shown is not None
+        return json.loads(shown)["data"]["items"][0] if batch else json.loads(shown)
+
+    monkeypatch.setattr(redaction_seams, "_redaction_off", True)
+    streamed = ""
+    # A snapshot, alone or in a reconnect's replay batch, keeps the card's stream, and
+    # this socket's copy leaves out the run the stream holds, which the next slice releases.
+    for batch in (False, True):
+        head = "Working on it. Authorization: Bearer "
+        slice_(head)
+        streamed += head
+        stream = socket.get(held_by)[(card, _SLOT)]
+        held = stream.held
+        assert held and streamed.endswith(held)
+        shown = end("subagent_snapshot", batch, streaming=streamed)["data"]["streaming"]
+        assert socket.get(held_by)[(card, _SLOT)] is stream
+        assert not shown.endswith(held)
+        assert shown == redaction_audience._in_full(redact, streamed[: -len(held)])
+        token = synth(24, ALNUM, 14 if batch else 13)
+        tail = slice_(f"{token} then more. ")
+        streamed += f"{token} then more. "
+        assert tail is not None and token not in tail
+    # The card's done frame, here in a replay batch, ends its stream.
+    end("subagent_done", True, elapsed=1)
+    assert socket.get(held_by) == {}
+    chat_done = json.dumps({"type": "chat_done", "data": {"slot": _SLOT}})
+    # Its slot's chat_done keeps a stream that holds a value's head, as the card may go
+    # on in the next turn: the slice that completes the value does not show it.
+    slice_("Authorization: Bearer ")
+    stream = socket.get(held_by)[(card, _SLOT)]
+    assert stream.held
+    redaction_audience.for_socket(socket, chat_done, owner=False)
+    assert socket.get(held_by) == {(card, _SLOT): stream}
+    token = synth(24, ALNUM, 16)
+    tail = slice_(f"{token} then more")
+    assert tail is not None and token not in tail
+    end("subagent_done", elapsed=1)
+    assert socket.get(held_by) == {}
+    # And drops one that holds nothing.
+    slice_("hello ")
+    stream = socket.get(held_by)[(card, _SLOT)]
+    assert stream.held == "" and not stream.discarding
+    redaction_audience.for_socket(socket, chat_done, owner=False)
+    assert socket.get(held_by) == {}
+    # Turned on mid-card: the card stays on the stream that read the head, until done.
+    slice_("Authorization: Bearer ")
+    monkeypatch.setattr(redaction_seams, "_redaction_off", False)
+    token = synth(24, ALNUM, 15)
+    tail = slice_(f"{token} then more")
+    assert tail is not None and token not in tail
+    end("subagent_done", elapsed=1)
+    assert socket.get(held_by) == {}
+    # Off, at the bound: one more card's slice is not sent, nor kept; no stream is dropped.
+    monkeypatch.setattr(redaction_seams, "_redaction_off", True)
+    monkeypatch.setattr(redaction_audience, "_MAX_STREAMS_PER_SOCKET", 1)
+    monkeypatch.setattr(redaction_audience, "_frames", {})
+    slice_("hello ")
+    stream = socket.get(held_by)[(card, _SLOT)]
+    assert slice_(_TEXT, card="native:other") is None
+    assert socket.get(held_by) == {(card, _SLOT): stream}
+    assert redaction_audience._frames == {}
+    # Nor is any later slice of that card once room frees or the setting is on: a fresh
+    # stream never read the head withheld here. Its done frame is sent and ends that.
+    other = "native:other"
+    assert slice_("Authorization: Bearer ", card=other) is None
+    end("subagent_done", elapsed=1)
+    assert socket.get(held_by) == {}
+    token = synth(24, ALNUM, 17)
+    assert slice_(f"{token} then more", card=other) is None
+    monkeypatch.setattr(redaction_seams, "_redaction_off", False)
+    assert slice_(f"{token} again", card=other) is None
+    end("subagent_done", card=other, elapsed=1)
+    assert socket.get(redaction_audience._CARD_WITHHELD_WS_KEY) == {}
+    monkeypatch.setattr(redaction_seams, "_redaction_off", True)
+    assert slice_("hello ", card="native:third") is not None
+
+
+def test_a_cards_snapshot_redacted_in_full_leaves_out_the_run_its_stream_holds(monkeypatch):
+    """A reconnect's replay builds a non-owner's snapshot redacted in full, so the run the
+    card's stream still holds arrives rewritten: this socket's copy leaves it out all the
+    same, and the slice that releases it shows the link once, as the card wrote it."""
+    monkeypatch.setattr(redaction_audience, "_frames", {})
+    monkeypatch.setattr(redaction_seams, "_redaction_off", True)
+    held_by = redaction_audience._CARD_STREAMS_WS_KEY
+    token = _CARD_TEXT.index(_CARD_VALUES[0])
+    for batch in (False, True):
+        for cut in (token + 1, token + 250, token + len(_CARD_VALUES[0]) - 1):
+            socket, card = _Socket(), f"native:child-{cut}"
+
+            def send(kind: str, **fields: object) -> dict:
+                frame: dict = {"type": kind, "data": {"id": card, "slot": _SLOT, **fields}}
+                in_batch = batch and kind == "subagent_snapshot"
+                if in_batch:
+                    frame = {"type": "subagent_snapshot_batch", "data": {"items": [frame]}}
+                shown = redaction_audience.for_socket(socket, json.dumps(frame), owner=False)
+                assert shown is not None
+                return json.loads(shown)["data"]["items"][0] if in_batch else json.loads(shown)
+
+            send("subagent_chunk", text=_CARD_TEXT[:cut])
+            stream = socket.get(held_by)[(card, _SLOT)]
+            so_far = redaction_audience._in_full(redact, _CARD_TEXT[:cut])
+            shown = send("subagent_snapshot", streaming=so_far)["data"]["streaming"]
+            assert socket.get(held_by)[(card, _SLOT)] is stream, (batch, cut)
+            shown += send("subagent_chunk", text=_CARD_TEXT[cut:])["data"]["text"]
+            assert shown.count("my-bucket.s3") == _CARD_TEXT.count("my-bucket.s3") == 1
+            for value in _CARD_VALUES:
+                assert not any(value[i : i + 12] in shown for i in range(len(value) - 11))

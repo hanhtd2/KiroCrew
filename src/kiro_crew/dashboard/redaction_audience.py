@@ -54,12 +54,44 @@ _STREAMED_FRAMES = frozenset({"chat_chunk", "chat_thinking"})
 #: The frame that ends a slot's streams.
 _STREAM_END_FRAME = "chat_done"
 
+#: The websocket frame whose ``text`` is one slice of a sub-agent card's text, and the
+#: id prefix of a card the chat turn itself streams (a native sub-agent of the turn's
+#: agent). Only those slices are as written while the setting is off, so each socket
+#: runs its own stream redactor per such card over them; a spawned run's card text is
+#: redacted where the run produces it.
+_CARD_FRAME = "subagent_chunk"
+_NATIVE_CARD = "native:"
+
+#: The frame that ends a card's stream, and a snapshot, which replaces the card's live
+#: text with its tail so far and leaves the stream running. A reconnect's replay batch
+#: carries both as items.
+_CARD_DONE = "subagent_done"
+_CARD_SNAPSHOT = "subagent_snapshot"
+_CARD_REPLAY_BATCH = "subagent_snapshot_batch"
+
+#: Socket attribute holding ``{(card id, slot): StreamRedactor}``, apart from the
+#: slots' streams, so a card cannot take a slot's room. A card that sends text after
+#: its done frame, or whose done never reaches this socket, keeps its stream until the
+#: slot's ``chat_done`` finds it holding nothing; one that holds a run, or is dropping
+#: a value's rest, is kept until the card's done frame (:func:`_end_streams`).
+_CARD_STREAMS_WS_KEY = "_non_owner_card_streams"
+
+#: Socket attribute holding the ``(card id, slot)`` keys, as a dict used as a set, of
+#: the cards whose text this socket withheld at the bound: none of a card's later
+#: slices is sent, whatever the setting reads, until its done frame, which carries its
+#: result. So such a card shows no live text here for the rest of its run (its snapshot
+#: and result still show), and a mark whose done never reaches this socket stays until
+#: the socket closes.
+_CARD_WITHHELD_WS_KEY = "_non_owner_withheld_cards"
+
 #: Socket attribute holding ``{(frame type, slot): StreamRedactor}``. Kept across a
 #: change of the setting, so a credential that started while it was off is still read
 #: whole by the stream it started in.
 _STREAMS_WS_KEY = "_non_owner_streams"
 
-#: The most streams one socket holds; past it they start again.
+#: The most streams one socket holds in each of the two stores. A slice that would need
+#: one more is not sent, and no stream is dropped for room: it may hold a value's head.
+#: A card withheld so stays withheld on the socket until its done frame.
 _MAX_STREAMS_PER_SOCKET = 64
 
 #: The frames redacted most recently, ``text -> (shown, slot whose streams it ends)``,
@@ -202,27 +234,40 @@ def _remember(text: str, shown: str, ends: str) -> str:
     return shown
 
 
-def _socket_streams(ws: Any) -> dict[tuple[str, str], Any] | None:
-    """The stream redactors of *ws*, or None for a socket that holds no state."""
+def _socket_streams(ws: Any, key: str = _STREAMS_WS_KEY) -> dict[Any, Any] | None:
+    """The stream redactors *ws* holds under *key*, or None for a socket that holds no state."""
     try:
-        streams = ws.get(_STREAMS_WS_KEY)
+        streams = ws.get(key)
         if not isinstance(streams, dict):
-            streams = ws[_STREAMS_WS_KEY] = {}
+            streams = ws[key] = {}
     except (AttributeError, TypeError):
         return None
-    held: dict[tuple[str, str], Any] = streams
+    held: dict[Any, Any] = streams
     return held
 
 
 def _end_streams(ws: Any, slot: str) -> None:
     """Drop the streams of *slot* on *ws*: what they held never streams.
 
-    The slot's saved rows, redacted in full for this socket, show it instead.
+    The slot's saved rows, redacted in full for this socket, show it instead. A card
+    stream of the slot is dropped only when it holds nothing: one that still holds a
+    run or is dropping a value's rest is kept until the card's done frame, as a card
+    kept open past its turn goes on in the next turn on the same slot and its next
+    slice may finish that value.
     """
     streams = _socket_streams(ws)
     if streams:
         for key in [key for key in streams if key[1] == slot]:
             del streams[key]
+    cards = _socket_streams(ws, _CARD_STREAMS_WS_KEY)
+    if cards:
+        idle = [
+            key
+            for key, stream in cards.items()
+            if key[1] == slot and not stream.held and not stream.discarding
+        ]
+        for key in idle:
+            del cards[key]
 
 
 def _streamed_frame(ws: Any, frame: dict[str, Any], kind: str, slot: str) -> str | None:
@@ -246,7 +291,102 @@ def _streamed_frame(ws: Any, frame: dict[str, Any], kind: str, slot: str) -> str
     return json.dumps(shown)
 
 
+def _card_key(frame: Any) -> tuple[str, str] | None:
+    """``(card id, slot)`` of a native sub-agent card's frame, or None for any other."""
+    data = frame.get("data") if isinstance(frame, dict) else None
+    if not isinstance(data, dict):
+        return None
+    card, slot = data.get("id"), data.get("slot")
+    if not (isinstance(card, str) and card.startswith(_NATIVE_CARD)):
+        return None
+    return (card, slot) if isinstance(slot, str) and slot else None
+
+
+def _card_frame(ws: Any, text: str, off: bool) -> Any:
+    """A native sub-agent card's frame for *ws*, or :data:`_NOT_STREAMED` for a frame
+    that goes as any other.
+
+    A card's text slice goes through the socket's stream redactor for the card. A
+    stream starts only while the setting is off and goes on after it is turned on,
+    until the card's done frame (alone or in a replay batch) ends it, or its slot's
+    ``chat_done`` finds it holding nothing (:func:`_end_streams`): a card kept open
+    past its turn goes on in the next turn on the same slot, and its next slice may
+    finish a value whose head the stream holds. What a stream holds when the done
+    frame ends it never streams, as that frame carries the card's result. A snapshot
+    of the card (alone or in a replay batch) leaves the stream running, since the
+    card's next slice may finish a value whose head the stream read, and none of its
+    text is fed to the stream: when its ``streaming`` ends with the run the stream
+    still holds, as written or redacted in full, this socket gets a copy without that
+    run, redacted in full, so the slice that releases the run does not show it twice;
+    otherwise the snapshot goes as any other frame. A slice that would need a new
+    stream while *ws* already holds :data:`_MAX_STREAMS_PER_SOCKET` card streams is not
+    sent (None), and no stream is dropped for room; nor is any later slice of that card,
+    whatever the setting reads and however much room frees, until its done frame
+    (:data:`_CARD_WITHHELD_WS_KEY`). Decided before the shared frame memo and never kept
+    in it, so no socket's frame skips its own streams.
+    """
+    from kiro_crew.security import StreamRedactor, redact
+
+    kinds = (_CARD_FRAME, _CARD_DONE, _CARD_SNAPSHOT, _CARD_REPLAY_BATCH)
+    if not any(f'"{kind}"' in text for kind in kinds):
+        return _NOT_STREAMED
+    streams = _socket_streams(ws, _CARD_STREAMS_WS_KEY)
+    withheld = _socket_streams(ws, _CARD_WITHHELD_WS_KEY)
+    # With no card state on this socket only a slice while off has a stream to start.
+    if streams is None or withheld is None:
+        return _NOT_STREAMED
+    if not (streams or withheld or (off and f'"{_CARD_FRAME}"' in text)):
+        return _NOT_STREAMED
+    try:
+        frame = json.loads(text)
+    except ValueError:
+        return _NOT_STREAMED
+    data = frame.get("data") if isinstance(frame, dict) else None
+    if not isinstance(data, dict):
+        return _NOT_STREAMED
+    if frame.get("type") == _CARD_FRAME:
+        key = _card_key(frame)
+        if key in withheld:
+            return None
+        if key is None or not isinstance(data.get("text"), str):
+            return _NOT_STREAMED
+        stream = streams.get(key)
+        if stream is None:
+            if not off:
+                # On, and no stream began while off: the slice goes as any other frame.
+                return _NOT_STREAMED
+            if len(streams) >= _MAX_STREAMS_PER_SOCKET:
+                withheld[key] = True
+                return None
+            stream = streams[key] = StreamRedactor()
+        shown = _in_full(_redact_values, frame)
+        shown["data"]["text"] = _in_full(stream.feed, data["text"])
+        return json.dumps(shown)
+    items = data.get("items") if frame.get("type") == _CARD_REPLAY_BATCH else [frame]
+    cut = False
+    for item in items if isinstance(items, list) else ():
+        key = _card_key(item)
+        if key is None:
+            continue
+        if item.get("type") == _CARD_DONE:
+            streams.pop(key, None)
+            withheld.pop(key, None)
+        elif item.get("type") == _CARD_SNAPSHOT and key in streams:
+            held, streaming = streams[key].held, item["data"].get("streaming")
+            if not (held and isinstance(streaming, str)):
+                continue
+            # The replay builds a non-owner's snapshot redacted in full, run included.
+            run = held if streaming.endswith(held) else _in_full(redact, held)
+            if run and streaming.endswith(run):
+                item["data"]["streaming"] = streaming[: len(streaming) - len(run)]
+                cut = True
+    return json.dumps(_in_full(_redact_values, frame)) if cut else _NOT_STREAMED
+
+
 def _non_owner_text(ws: Any, text: str, off: bool) -> str | None:
+    card = _card_frame(ws, text, off)
+    if card is not _NOT_STREAMED:
+        return card
     if not off:
         # On: a streamed slice goes as the turn's own redactor let it out, or through
         # the socket's stream redactor for a stream that began while the setting was
@@ -339,7 +479,11 @@ def for_socket(ws: Any, text: str, *, owner: bool) -> str | None:
     setting is off, so a credential split across two slices is caught whole; a stream
     that began while it was off stays on that redactor until the slot's ``chat_done``
     whatever the setting reads, so turning it on mid-reply cannot release a credential
-    whose head streamed while it was off (:func:`_on_streamed`). While the setting is off,
+    whose head streamed while it was off (:func:`_on_streamed`). The text slices of a
+    native sub-agent card get the same, one stream redactor per card, which a snapshot
+    of the card leaves running, until the card's done frame, or the slot's
+    ``chat_done`` when it holds nothing; a card withheld at the bound stays withheld on
+    the socket until its done frame (:func:`_card_frame`). While the setting is off,
     every other frame reaches such a socket with every string value redacted in full;
     while it is on, as it is. A frame that cannot be redacted is not sent. Asked for
     every non-owner frame whatever the setting reads (the hub's chokepoint does).
