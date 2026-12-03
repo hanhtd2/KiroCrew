@@ -1842,6 +1842,16 @@ class TestFallbackSplitKeepsMainsSuffixFloor:
         assert verdict is not None and "credential-exfil-kirocrew-token" in verdict, command
 
 
+def test_known_over_refusal_backtick_assignment_rebinds_outer_name() -> None:
+    """KNOWN OVER-REFUSAL, pinned on purpose: an assignment inside a backtick runs in a
+    child shell and cannot change the outer ``ACTION``, but the reader treats it as
+    rebinding it, so this benign call refuses (fails closed). Fixing it needs per-shell
+    scope tracking, out of scope here; see the follow-up issue."""
+    command = "ACTION=chat; echo `true; ACTION=token`; kirocrew $ACTION -m hello"
+    verdict = security.is_denied(command)
+    assert verdict is not None and "credential-exfil-kirocrew-token" in verdict, command
+
+
 _HEREDOC_MSG = "MSG=$(cat <<EOF\n{body}\nEOF\n)"
 
 
